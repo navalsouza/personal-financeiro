@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Personal Financeiro — Teste Google Drive</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f9;color:#0f172a;font:16px system-ui,sans-serif}main{max-width:680px;margin:36px auto;padding:20px}section{background:white;border:1px solid #cbd5e1;border-radius:18px;padding:24px}h1{font-size:25px;margin:0 0 10px}p{line-height:1.55}label{display:block;font-weight:600}input{display:block;width:100%;padding:12px;border:1px solid #94a3b8;border-radius:8px;margin:8px 0 16px;font:inherit}button{background:#0f172a;color:white;border:0;padding:13px 18px;border-radius:9px;font:inherit;cursor:pointer;margin:4px 4px 4px 0}button:disabled{opacity:.45;cursor:default}#status{white-space:pre-wrap;background:#f1f5f9;border-radius:10px;padding:14px;overflow-wrap:anywhere}a{color:#1d4ed8}small{color:#475569}
+</style>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+</head><body><main><section>
+<h1>Personal Financeiro — Teste Google Drive</h1>
+<p>Teste de autorização e leitura/gravação com um arquivo fictício novo. Não importa dados do aplicativo, não altera planilhas existentes e não envia dados reais. Nenhum token é salvo no navegador.</p>
+<label for="client">OAuth Client ID</label>
+<input id="client" autocomplete="off" spellcheck="false" value="940307506438-o3d1ntt53os1f2qk10n56qs04i19nd01.apps.googleusercontent.com">
+<button id="connect">Conectar Google</button>
+<button id="test" disabled>Testar gravação e leitura</button>
+<button id="disconnect" disabled>Encerrar sessão de teste</button>
+<p id="status" role="status" aria-live="polite">Aguardando autorização.</p>
+<p><small>O teste cria um JSON novo com o prefixo PF-TESTE-GITHUB no seu Drive. Nenhum arquivo existente será atualizado ou excluído. A autorização usa o mesmo projeto do Meu Treino apenas para este teste; ela não isola as permissões dos dois apps.</small></p>
+<a href="./">Voltar ao Personal Financeiro</a>
+</section></main>
+<script>
+(() => {
+'use strict';
+const $=id=>document.getElementById(id), scope='https://www.googleapis.com/auth/drive.file';
+let token=null,busy=false,expires=0;
+const status=msg=>{$('status').textContent=msg};
+function buttons(){
+ $('connect').disabled=busy; $('client').disabled=busy||!!token;
+ $('test').disabled=busy||!token||Date.now()>=expires;
+ $('disconnect').disabled=busy||!token;
+}
+function finish(){busy=false;buttons()}
+$('connect').onclick=()=>{
+ if(busy)return;
+ const id=$('client').value.trim();
+ if(!/^[a-zA-Z0-9._-]+\.apps\.googleusercontent\.com$/.test(id)){status('Informe um Client ID válido.');return}
+ if(!window.google?.accounts?.oauth2){status('O serviço Google ainda não carregou. Recarregue a página e confira a internet.');return}
+ token=null;expires=0;busy=true;buttons();status('Autorize a conta Google no pop-up.');
+ try {
+ const client=google.accounts.oauth2.initTokenClient({client_id:id,scope,include_granted_scopes:false,
+ callback:r=>{
+ if(r.error||!r.access_token||!google.accounts.oauth2.hasGrantedAllScopes(r,scope)){status('Autorização não concluída. '+(r.error||''));finish();return}
+ token=r.access_token;expires=Date.now()+Number(r.expires_in||3600)*1000-30000;
+ status('Google conectado. Clique em Testar gravação e leitura.');finish();
+ },error_callback:e=>{status('Falha na autorização: '+(e.type||'pop-up indisponível'));finish()}});
+ client.requestAccessToken({prompt:'select_account'});
+ }catch(e){status('Não foi possível iniciar a autorização.');finish()}
+};
+async function request(url,options={}){
+ if(!token||Date.now()>=expires)throw new Error('Autorização expirada. Conecte novamente.');
+ const r=await fetch(url,{...options,headers:{...options.headers,Authorization:'Bearer '+token},cache:'no-store',redirect:'error'});
+ if(!r.ok){if(r.status===401){token=null;expires=0}throw new Error('Google Drive: HTTP '+r.status)}
+ return r.json();
+}
+$('test').onclick=async()=>{
+ if(busy||!token)return;busy=true;buttons();let id='';
+ try{
+ status('Criando arquivo fictício novo...');
+ const nonce=crypto.randomUUID(), payload={formato:'pf-teste-github-v1',ficticio:true,nonce,rendaTeste:5000};
+ const name='PF-TESTE-GITHUB-'+nonce+'.json', boundary='pf_'+nonce;
+ const metadata={name,mimeType:'application/json',appProperties:{aplicativo:'pf-teste-github-v1'}};
+ const body=new Blob(['--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n',JSON.stringify(metadata),'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n',JSON.stringify(payload),'\r\n--'+boundary+'--\r\n'],{type:'multipart/related; boundary='+boundary});
+ const file=await request('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name',{method:'POST',headers:{'Content-Type':body.type},body});
+ if(!file.id||file.name!==name)throw new Error('A criação do arquivo não foi confirmada.');
+ id=file.id;
+ status('Arquivo criado. Conferindo leitura...');
+ const data=await request('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(id)+'?alt=media');
+ if(data.formato!==payload.formato||data.ficticio!==true||data.nonce!==nonce||data.rendaTeste!==5000)throw new Error('O conteúdo recuperado não corresponde ao teste.');
+ status('SUCESSO: autorização, gravação e leitura confirmadas.\nArquivo: '+name+'\nValor fictício recuperado: R$ 5.000,00.\nNenhum arquivo existente foi modificado.');
+ }catch(e){status('Teste não concluído: '+e.message+(id?'\nO arquivo fictício pode ter sido criado.':'')+'\nNão use dados reais.')}
+ finally{finish()}
+};
+$('disconnect').onclick=()=>{token=null;expires=0;status('Sessão local encerrada. Nenhuma permissão do Meu Treino foi revogada.');buttons()};
+buttons();
+})();
+</script></body></html>
