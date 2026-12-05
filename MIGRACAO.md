@@ -1,0 +1,3 @@
+# Personal Financeiro — prévia V6.6.2
+
+Somente dados fictícios. Sincronização remota bloqueada até validação de autenticação, autorização e CORS. Não publicar backups, credenciais ou dados privados. O armazenamento local é específico da origem, mas compartilhado entre páginas da mesma origem. Exportar JSON da versão antiga e não importar dados reais até validação. Publicar via GitHub Pages, main / (root).
