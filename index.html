@@ -444,7 +444,7 @@ const pfCloud=(()=>{
  const current=()=>JSON.stringify(state);
  const authorized=()=>location.origin===origin&&!!token&&Date.now()<expires;
  function refresh(){
-  const allowed=authorized()&&!busy&&!stale;
+  const allowed=authorized()&&!!account&&!busy&&!stale;
   if(el('pfCloudStatus'))el('pfCloudStatus').textContent=msg;
   for(const id of ['pfCloudSend','pfCloudReceive','pfCloudHistory','pfCloudRestore','pfCloudAuto'])if(el(id))el(id).disabled=!allowed;
   if(el('pfCloudAuto'))el('pfCloudAuto').textContent=auto?'Desativar envio automático':'Ativar envio automático';
@@ -459,10 +459,12 @@ const pfCloud=(()=>{
  }
  function say(t){msg=t;refresh()}
  function stopAuto(){auto=false;clearTimeout(timer);refresh()}
- function finish(){busy=false;refresh();if(auto&&authorized()&&!stale){const b=base();if(b?.account===account&&b.hash!==current())schedule()}}
+ function finish(){busy=false;refresh();if(auto&&authorized()&&account&&!stale){const b=base();if(b?.account===account&&b.id&&b.hash)checkDirty().catch(e=>{stopAuto();say('Não foi possível conferir a versão local: '+e.message)})}}
  function base(){try{return JSON.parse(localStorage.getItem(baseKey)||'null')}catch{return null}}
- function setBase(id,raw){localStorage.setItem(baseKey,JSON.stringify({account,id,hash:raw}));}
- // No persistent access token. The base records the exact last synchronized state to identify local changes.
+ async function hash(raw){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw));return Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('')}
+ function setBase(id,digest){localStorage.setItem(baseKey,JSON.stringify({account,id,hash:digest}));}
+ async function checkDirty(){const b=base(),raw=current();if(auto&&b?.account===account&&b.hash!==await hash(raw))schedule()}
+ // No persistent access token. Only a SHA-256 digest identifies the last synchronized local state.
  function localUnchanged(raw){return current()===raw&&(localStorage.getItem(KEY)===raw||(!localStorage.getItem(KEY)&&raw===JSON.stringify(clone(defaultState))))&&!stale}
  async function request(url,options={}){
   if(!authorized())throw Error('Conecte novamente no endereço oficial.');
@@ -525,21 +527,21 @@ const pfCloud=(()=>{
       account=about.user?.permissionId||'';if(!account)throw Error('Conta Google não identificada.');
       const h=await list();
       say(h?'Conectado. Há versões de teste no Drive. Carregue a atual antes de editar em outro aparelho.':'Conectado. Ainda não há versões completas de teste.');
-     }catch(e){stopAuto();say('Atenção: '+e.message)}finally{finish()}
+     }catch(e){stopAuto();token=null;expires=0;account='';say('Atenção: '+e.message)}finally{finish()}
     },error_callback:e=>{say('Falha na autorização: '+(e.type||'pop-up'));finish()}
    }).requestAccessToken({prompt:'select_account'});
   }catch(e){say('Falha ao iniciar autorização.');finish()}
  }
  async function send(automatic=false){
-  if(busy||!authorized()||stale)return;
+  if(busy||!authorized()||!account||stale)return;
   if(!automatic&&!confirm('Enviar uma nova versão de TODOS os dados deste aparelho? Confirme que são dados fictícios de teste, sem informações reais.'))return;
   busy=true;say('Conferindo versões e alterações...');
   try{
-   const raw=current(),data=safeState(JSON.parse(raw)),b=base(),h=await list();
+   const raw=current(),digest=await hash(raw),data=safeState(JSON.parse(raw)),b=base(),h=await list();
    if(h&&(!b||b.account!==account||b.id!==h.id))throw Error('O Drive tem uma versão diferente. Exporte seus dados locais e carregue a versão atual antes de enviar.');
    if(!h&&b?.account===account&&b.id)throw Error('Histórico remoto desapareceu. Envio interrompido.');
    if(automatic&&(!b||b.account!==account||!h||b.id!==h.id))throw Error('Envio automático exige uma versão previamente sincronizada.');
-   if(h&&b.hash===raw){say('Sem alterações desde a última sincronização.');return}
+   if(h&&b.hash===digest){say('Sem alterações desde a última sincronização.');return}
    if(!localUnchanged(raw))throw Error('Os dados mudaram durante a conferência. Tente novamente.');
    const parent=h?.id||'root',nonce=crypto.randomUUID();
    const payload={formato:marker,ficticio:true,nonce,parent,state:data};
@@ -552,23 +554,23 @@ const pfCloud=(()=>{
    const checked=await read(f);
    if(JSON.stringify(checked)!==JSON.stringify(data))throw Error('Conteúdo da versão não confirmado.');
    const latest=await list();if(latest?.id!==f.id)throw Error('Outra versão apareceu. Cópias preservadas; envio interrompido.');
-   setBase(f.id,raw);
+   setBase(f.id,digest);
    say('Nova versão completa de teste salva e conferida no Drive.'+(current()!==raw?' Há alterações locais posteriores.':''));
   }catch(e){stopAuto();say('Envio bloqueado: '+e.message)}finally{finish()}
  }
  function schedule(){
-  if(!auto||!authorized()||stale||busy)return;
+  if(!auto||!authorized()||!account||stale||busy)return;
   clearTimeout(timer);timer=setTimeout(()=>send(true),12000);
  }
  function changed(){if(auto)schedule()}
  async function history(){
-  if(busy||!authorized()||stale)return;
+  if(busy||!authorized()||!account||stale)return;
   busy=true;say('Consultando versões...');
   try{await list();say(versions.length+' versão(ões) de teste disponíveis. Nenhuma informação local foi modificada.')}
   catch(e){stopAuto();say(e.message)}finally{finish()}
  }
  async function receive(older=false){
-  if(busy||!authorized()||stale)return;
+  if(busy||!authorized()||!account||stale)return;
   const selected=el('pfCloudVersions')?.value;stopAuto();busy=true;say('Conferindo versão e backup local...');
   try{
    const raw=current(),h=await list();
@@ -580,19 +582,22 @@ const pfCloud=(()=>{
    if(!confirm('Restaurar esta versão de teste neste aparelho? Os dados locais atuais serão guardados em uma cópia de recuperação. O Drive não será alterado.')){say('Restauração cancelada.');return}
    // Persist backup before replacing state. If quota fails, stop without replacing.
    localStorage.setItem(backupKey,raw);
-   const next=migrate(data),nextRaw=JSON.stringify(next);
-   localStorage.setItem(KEY,nextRaw);state=next;
-   // Restoring a historical snapshot does not make it the current cloud version. A later manual send creates a new descendant.
-   setBase(h.id,f.id===h.id?nextRaw:'');
+   const next=migrate(data),nextRaw=JSON.stringify(next),digest=await hash(nextRaw);
+   if(!localUnchanged(raw))throw Error('Dados locais alterados durante o preparo. Tente novamente.');
+   const previousBase=localStorage.getItem(baseKey);
+   // Persist the compact base first, roll back metadata if the local replacement fails.
+   setBase(h.id,f.id===h.id?digest:'');
+   try{localStorage.setItem(KEY,nextRaw)}catch(e){if(previousBase===null)localStorage.removeItem(baseKey);else localStorage.setItem(baseKey,previousBase);throw e}
+   state=next;
    render();say('Versão de teste restaurada. Backup local anterior preservado.'+(f.id===h.id?'':' Versão histórica carregada; envie manualmente se quiser criar uma nova versão.'));
   }catch(e){say('Restauração bloqueada: '+e.message)}finally{finish()}
  }
  function toggleAuto(){
-  if(!authorized()||busy||stale)return;
+  if(!authorized()||!account||busy||stale)return;
   if(auto){stopAuto();say('Envio automático desativado.');return}
   const b=base();if(!b||b.account!==account||!b.id||!b.hash){say('Envie ou carregue a versão atual antes de ativar o automático.');return}
   if(!confirm('Ativar envio automático somente nesta sessão? Use exclusivamente dados fictícios. Cada alteração salva poderá criar uma versão no Drive.'))return;
-  auto=true;say('Envio automático de teste ativado nesta sessão.');if(b.hash!==current())schedule();
+  auto=true;say('Envio automático de teste ativado nesta sessão.');checkDirty().catch(e=>{stopAuto();say(e.message)});
  }
  function downloadBackup(){
   const raw=localStorage.getItem(backupKey);if(!raw){say('Ainda não há backup de recuperação neste navegador.');return}
