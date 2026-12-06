@@ -11,12 +11,12 @@
 <h1>Personal Financeiro — Teste Google Drive</h1>
 <p>Teste de autorização e leitura/gravação com um arquivo fictício novo. Não importa dados do aplicativo, não altera planilhas existentes e não envia dados reais. Nenhum token é salvo no navegador.</p>
 <label for="client">OAuth Client ID</label>
-<input id="client" autocomplete="off" spellcheck="false" value="940307506438-o3d1ntt53os1f2qk10n56qs04i19nd01.apps.googleusercontent.com">
+<input id="client" readonly autocomplete="off" spellcheck="false" value="813189699634-kavqlsrb1sa3m0aeb5anhahd2oqhh6ba.apps.googleusercontent.com">
 <button id="connect">Conectar Google</button>
 <button id="test" disabled>Testar gravação e leitura</button>
 <button id="disconnect" disabled>Encerrar sessão de teste</button>
 <p id="status" role="status" aria-live="polite">Aguardando autorização.</p>
-<p><small>O teste cria um JSON novo com o prefixo PF-TESTE-GITHUB no seu Drive. Nenhum arquivo existente será atualizado ou excluído. A autorização usa o mesmo projeto do Meu Treino apenas para este teste; ela não isola as permissões dos dois apps.</small></p>
+<p><small>O teste cria um JSON novo com o prefixo PF-TESTE-GITHUB no seu Drive. Nenhum arquivo existente será atualizado ou excluído. A autorização usa o projeto exclusivo Personal Financeiro. O domínio ainda é compartilhado com os demais aplicativos; somente dados fictícios são permitidos.</small></p>
 <a href="./">Voltar ao Personal Financeiro</a>
 </section></main>
 <script>
@@ -57,9 +57,9 @@ $('test').onclick=async()=>{
  if(busy||!token)return;busy=true;buttons();let id='';
  try{
  status('Criando arquivo fictício novo...');
- const nonce=crypto.randomUUID(), payload={formato:'pf-teste-github-v1',ficticio:true,nonce,rendaTeste:5000};
+ const nonce=crypto.randomUUID(), payload={formato:'pf-teste-github-v2',ficticio:true,nonce,rendaTeste:5000};
  const name='PF-TESTE-GITHUB-'+nonce+'.json', boundary='pf_'+nonce;
- const metadata={name,mimeType:'application/json',appProperties:{aplicativo:'pf-teste-github-v1'}};
+ const metadata={name,mimeType:'application/json',appProperties:{aplicativo:'pf-teste-github-v2'}};
  const body=new Blob(['--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n',JSON.stringify(metadata),'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n',JSON.stringify(payload),'\r\n--'+boundary+'--\r\n'],{type:'multipart/related; boundary='+boundary});
  const file=await request('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name',{method:'POST',headers:{'Content-Type':body.type},body});
  if(!file.id||file.name!==name)throw new Error('A criação do arquivo não foi confirmada.');
@@ -71,7 +71,7 @@ $('test').onclick=async()=>{
  }catch(e){status('Teste não concluído: '+e.message+(id?'\nO arquivo fictício pode ter sido criado.':'')+'\nNão use dados reais.')}
  finally{finish()}
 };
-$('disconnect').onclick=()=>{token=null;expires=0;status('Sessão local encerrada. Nenhuma permissão do Meu Treino foi revogada.');buttons()};
+$('disconnect').onclick=()=>{token=null;expires=0;status('Sessão local encerrada. Nenhuma permissão Google foi revogada.');buttons()};
 buttons();
 })();
 </script></body></html>
