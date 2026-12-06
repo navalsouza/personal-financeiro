@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0f172a">
 <meta name="description" content="Personal Financeiro — planejador financeiro pessoal do 0 ao 100">
-<title>Personal Financeiro V6.6.2 — Prévia GitHub</title>
+<title>Personal Financeiro V6.6.2 — Prévia de sincronização</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <style>
@@ -37,7 +37,7 @@
           <button class="primary" data-action="open-personal">Personal</button>
         </div>
       </header>
-      <div style="padding:12px 20px;background:#fff3cd;color:#664d03" role="status"><strong>Prévia de migração:</strong> use somente cópias de teste. A sincronização com Drive, Barraca e Estoque está temporariamente bloqueada até a validação da API.</div><section id="content" class="content"></section>
+      <div style="padding:12px 20px;background:#fff3cd;color:#664d03" role="status"><strong>Prévia de migração:</strong> use somente cópias de teste. A sincronização completa com Drive está em teste. Barraca, Estoque e dados reais ainda não liberados.</div><section id="content" class="content"></section>
     </main>
   </div>
   <div id="modalBackdrop" class="modal-backdrop hidden"><div id="modal" class="modal"></div></div>
@@ -98,6 +98,7 @@ let driveSyncBusy=false;
 function save(skipCloud=false){
   localStorage.setItem(KEY,JSON.stringify(state));
   render();
+  pfCloud.changed();
   if(!skipCloud&&state.settings?.driveEnabled&&state.settings?.driveAutoSync&&state.settings?.driveUrl)scheduleDrivePush();
 }
 function scheduleDrivePush(){if(PF_MIGRATION_PREVIEW)return;clearTimeout(driveSyncTimer);driveSyncTimer=setTimeout(()=>pushDriveState(true),1400)}
@@ -315,7 +316,7 @@ async function handleBankImport(file){const st=$('#importStatus');try{if(st)st.t
 function reports(){return `<div class="grid">${card('Score',`<div class="kpi">${score()}/100</div>`,3)}${card('Taxa de sobra',`<div class="kpi">${pct(cashflow()/(planningIncome()||1)*100)}</div>`,3)}${card('Reserva',`<div class="kpi">${monthsReserve().toFixed(1)} meses</div>`,3)}${card('Patrimônio',`<div class="kpi">${money(netWorth())}</div>`,3)}${card('Recebido no mês',`<div class="kpi">${money(receivedIncome())}</div><p class="muted">Entradas efetivamente registradas.</p>`,4)}${card('Renda de planejamento',`<div class="kpi">${money(planningIncome())}</div><p class="muted">Valor conservador usado nas decisões.</p>`,4)}${card('Fontes ativas',`<div class="kpi">${activeSources().length}</div><p class="muted">Fixas, variáveis, negócio e outras.</p>`,4)}${card('Gastos importados',`<div class="kpi">${money(actualSpending())}</div><p class="muted">Movimentações confirmadas neste mês.</p>`,4)}${state.businessData?.lastSync?card('Faturamento da Barraca',`<div class="kpi">${money(state.businessData.barracaRevenue)}</div><p class="muted">Receita bruta do negócio no mês.</p>`,4):''}${state.businessData?.lastSync?card('Barraca após estoque',`<div class="kpi">${money(state.businessData.adjustedProfit)}</div><p class="muted">${money(state.businessData.barracaProfit)} − ${money(state.settings.businessDiscountMode==='consumo'?state.businessData.stockConsumption:state.businessData.stockPurchases)} de estoque (${state.settings.businessDiscountMode==='consumo'?'consumo':'compras'}).</p>`,4):''}${state.businessData?.lastSync?card('Compras do estoque',`<div class="kpi">${money(state.businessData.stockPurchases)}</div><p class="muted">Saída de caixa do negócio no mês.</p>`,4):''}<div class="card span-12"><h3>Resumo executivo</h3><p>${recommendation().text}</p><p class="muted">Use Exportar dados para manter um backup JSON do seu histórico local.</p></div></div>`}
 function recommendation(){if(cashflow()<0)return{title:'Sair do déficit',text:`Seu orçamento está negativo em ${money(Math.abs(cashflow()))}. Priorize reduzir despesas ajustáveis e evitar novas parcelas.`};if(state.debts.some(x=>['Rotativo','Cheque especial'].includes(x.type)))return{title:'Eliminar dívida crítica',text:'Há dívida de custo alto. Preserve uma reserva mínima e direcione a maior parte da sobra para essa dívida.'};if(monthsReserve()<(state.settings.emergencyMonths||6))return{title:'Fortalecer a reserva',text:`Sua reserva cobre ${monthsReserve().toFixed(1)} meses. A meta atual é ${state.settings.emergencyMonths||6} meses.`};if(sum(state.investments,'monthly')===0)return{title:'Começar aportes',text:'Sua base financeira permite considerar um aporte recorrente alinhado aos seus objetivos.'};return{title:'Acelerar patrimônio',text:'Sua estrutura principal está saudável. Direcione a sobra entre investimentos e metas prioritárias.'}}
 function personal(){const r=recommendation(),free=Math.max(0,cashflow()),resNeed=Math.max(0,essential()*(state.settings.emergencyMonths||6)-reserve());let plan=[];if(state.debts.some(x=>['Rotativo','Cheque especial'].includes(x.type))){plan=[['Dívida crítica',free*.7],['Reserva',free*.2],['Livre',free*.1]]}else if(resNeed>0){plan=[['Reserva',free*.6],['Meta principal',free*.25],['Livre',free*.15]]}else{plan=[['Investimentos',free*.6],['Metas',free*.25],['Livre',free*.15]]}return `<div class="grid"><div class="card span-8"><span class="badge">PRIORIDADE ATUAL</span><h2>${r.title}</h2><p>${r.text}</p><h3>Distribuição sugerida da sobra</h3><table>${plan.map(([n,v])=>`<tr><td>${n}</td><td><strong>${money(v)}</strong></td></tr>`).join('')}</table><h3>Como a renda é tratada</h3><p class="muted">O plano usa ${money(planningIncome())} como renda mensal conservadora. Entradas eventuais são consideradas bônus e não aumentam automaticamente seu padrão de gastos.</p></div>${card('Score atual',`<div class="kpi">${score()}</div><p>${level(score())}</p>`,4)}${card('Missão 1',`<strong>${r.title}</strong><p class="muted">Conclua esta ação antes de aumentar a complexidade do plano.</p>`,4)}${card('Missão 2',`<strong>Revisar renda variável</strong><p class="muted">Atualize Barraca e outras fontes para manter a média conservadora realista.</p>`,4)}${card('Missão 3',`<strong>Atualizar metas</strong><p class="muted">Defina valor e prazo para o objetivo principal.</p>`,4)}</div>`}
-function settings(){return `<div class="grid"><div class="card span-8"><h3>Perfil</h3><div class="form-grid"><label>Nome<input id="setName" value="${state.profile.name||''}"></label><label>Dependentes<input id="setDeps" type="number" value="${state.profile.dependents||0}"></label><label>Tipo geral de renda<select id="setIncomeType"><option ${state.profile.incomeType==='Fixa'?'selected':''}>Fixa</option><option ${state.profile.incomeType==='Variável'?'selected':''}>Variável</option><option ${state.profile.incomeType==='Mista'?'selected':''}>Mista</option></select></label><label>Meta reserva (meses)<input id="setMonths" type="number" value="${state.settings.emergencyMonths||6}"></label></div><button class="primary" data-action="save-settings">Salvar</button></div><div class="card span-4"><h3>Dados</h3><p class="muted">O navegador mantém uma cópia local. Com a sincronização do Drive ativa, a planilha passa a ser seu backup central.</p><button class="ghost" data-action="export">Exportar JSON</button> <button class="ghost danger" data-action="reset">Apagar dados locais</button></div><div class="card span-12"><h3>Google Drive — sincronização de teste</h3><p class="muted">Teste entre dispositivos. Cada envio cria uma cópia fictícia nova, sem modificar as planilhas existentes.</p><div class="form-grid"><label class="full">OAuth Client ID<input id="pfOauthId" readonly value="813189699634-kavqlsrb1sa3m0aeb5anhahd2oqhh6ba.apps.googleusercontent.com" autocomplete="off" spellcheck="false"></label></div><div class="row"><button class="primary" data-action="pf-cloud-connect">Conectar Google</button><button class="ghost" data-action="pf-cloud-send" id="pfCloudSend" disabled>Enviar teste ao Drive</button><button class="ghost" data-action="pf-cloud-receive" id="pfCloudReceive" disabled>Carregar teste do Drive</button><button class="ghost" data-action="pf-cloud-disconnect" id="pfCloudDisconnect" disabled>Desconectar</button></div><p id="pfCloudStatus" role="status" aria-live="polite" class="muted"></p><p class="muted mini">Somente a renda fictícia de R$ 5.000,00 será enviada. A API antiga permanece bloqueada.</p></div><div class="card span-12"><h3>Conexão antiga — bloqueada nesta prévia</h3><p class="muted">Conecta o Personal Financeiro à planilha “Personal Financeiro - Banco de Dados”. A mudança de pasta no Drive não afeta a conexão, pois a planilha mantém o mesmo ID.</p><div class="form-grid"><label class="full">URL do Web App do Personal<input id="setDriveUrl" value="${state.settings.driveUrl||''}" placeholder="https://script.google.com/macros/s/.../exec"></label><label>Sincronização<select id="setDriveEnabled"><option value="false" ${!state.settings.driveEnabled?'selected':''}>Desativada</option><option value="true" ${state.settings.driveEnabled?'selected':''}>Ativada</option></select></label><label>Automática<select id="setDriveAuto"><option value="true" ${state.settings.driveAutoSync!==false?'selected':''}>Sim</option><option value="false" ${state.settings.driveAutoSync===false?'selected':''}>Não</option></select></label></div><div class="row"><button class="primary" data-action="save-drive-settings">Salvar conexão</button><button class="ghost" data-action="test-drive">Testar</button><button class="ghost" data-action="push-drive">Enviar dados para o Drive</button><button class="ghost" data-action="pull-drive">Carregar do Drive</button></div><p class="muted">${state.settings.lastDriveSync?`Última sincronização: ${new Date(state.settings.lastDriveSync).toLocaleString('pt-BR')}`:'Ainda não sincronizado.'}</p></div><div class="card span-12"><h3>Integração Barraca + Controle de Estoque</h3><p class="muted">Na V6.6.1, a API do Personal lê diretamente as duas planilhas no Drive: Controle da Barraca e Controle de Estoque. A URL antiga da Barraca permanece como compatibilidade, mas o botão abaixo usa a integração central do Drive.</p><div class="form-grid"><label class="full">URL do Web App<input id="setBarracaUrl" value="${state.settings.barracaUrl||''}" placeholder="https://script.google.com/macros/s/.../exec"></label><label>Integração<select id="setBarracaEnabled"><option value="false" ${!state.settings.barracaEnabled?'selected':''}>Desativada</option><option value="true" ${state.settings.barracaEnabled?'selected':''}>Ativada</option></select></label><label>Valor sincronizado<input value="Lucro da Barraca menos Estoque" disabled></label><label>Abater do lucro<select id="setBusinessMode"><option value="compras" ${state.settings.businessDiscountMode!=='consumo'?'selected':''}>Compras do estoque no mês</option><option value="consumo" ${state.settings.businessDiscountMode==='consumo'?'selected':''}>Estoque consumido pela Barraca</option></select></label></div><div class="row"><button class="primary" data-action="save-barraca-settings">Salvar integração</button><button class="ghost" data-action="sync-business">Atualizar Barraca + Estoque</button></div><p id="barracaMsg" class="muted">${state.businessData?.lastSync?`Última atualização integrada: ${new Date(state.businessData.lastSync).toLocaleString('pt-BR')}`:'Ainda não houve atualização integrada.'}</p></div></div>`}
+function settings(){return `<div class="grid"><div class="card span-8"><h3>Perfil</h3><div class="form-grid"><label>Nome<input id="setName" value="${state.profile.name||''}"></label><label>Dependentes<input id="setDeps" type="number" value="${state.profile.dependents||0}"></label><label>Tipo geral de renda<select id="setIncomeType"><option ${state.profile.incomeType==='Fixa'?'selected':''}>Fixa</option><option ${state.profile.incomeType==='Variável'?'selected':''}>Variável</option><option ${state.profile.incomeType==='Mista'?'selected':''}>Mista</option></select></label><label>Meta reserva (meses)<input id="setMonths" type="number" value="${state.settings.emergencyMonths||6}"></label></div><button class="primary" data-action="save-settings">Salvar</button></div><div class="card span-4"><h3>Dados</h3><p class="muted">O navegador mantém uma cópia local. A nova sincronização de teste cria versões JSON no Drive; a planilha original permanece intacta.</p><button class="ghost" data-action="export">Exportar JSON</button> <button class="ghost danger" data-action="reset">Apagar dados locais</button></div><div class="card span-12"><h3>Google Drive — sincronização completa de teste</h3><p class="muted">Use somente dados fictícios. Cada envio cria uma versão nova; nenhuma versão anterior ou planilha existente é sobrescrita. Disponível exclusivamente em personal-financeiro.pages.dev.</p><div class="row"><button class="primary" data-action="pf-cloud-connect">Conectar Google</button><button class="ghost" data-action="pf-cloud-send" id="pfCloudSend" disabled>Enviar dados de teste</button><button class="ghost" data-action="pf-cloud-receive" id="pfCloudReceive" disabled>Carregar versão atual</button><button class="ghost" data-action="pf-cloud-history" id="pfCloudHistory" disabled>Atualizar histórico</button><button class="ghost" data-action="pf-cloud-disconnect" id="pfCloudDisconnect" disabled>Desconectar</button></div><div class="form-grid"><label class="full">Histórico de versões<select id="pfCloudVersions" disabled></select></label></div><div class="row"><button class="ghost" id="pfCloudRestore" data-action="pf-cloud-restore" disabled>Restaurar versão selecionada</button><button class="ghost" data-action="pf-cloud-backup">Baixar backup anterior à restauração</button><button class="ghost" id="pfCloudAuto" data-action="pf-cloud-auto" disabled>Alternar envio automático</button></div><p class="muted mini">O envio automático vale apenas durante a sessão autorizada e é interrompido em caso de conflito, desconexão ou erro. As cópias de R$ 5.000 anteriores não entram neste histórico.</p><p id="pfCloudStatus" role="status" aria-live="polite" class="muted"></p></div><div class="card span-12"><h3>Conexão antiga — bloqueada nesta prévia</h3><p class="muted">Conecta o Personal Financeiro à planilha “Personal Financeiro - Banco de Dados”. A mudança de pasta no Drive não afeta a conexão, pois a planilha mantém o mesmo ID.</p><div class="form-grid"><label class="full">URL do Web App do Personal<input id="setDriveUrl" value="${state.settings.driveUrl||''}" placeholder="https://script.google.com/macros/s/.../exec"></label><label>Sincronização<select id="setDriveEnabled"><option value="false" ${!state.settings.driveEnabled?'selected':''}>Desativada</option><option value="true" ${state.settings.driveEnabled?'selected':''}>Ativada</option></select></label><label>Automática<select id="setDriveAuto"><option value="true" ${state.settings.driveAutoSync!==false?'selected':''}>Sim</option><option value="false" ${state.settings.driveAutoSync===false?'selected':''}>Não</option></select></label></div><div class="row"><button class="primary" data-action="save-drive-settings">Salvar conexão</button><button class="ghost" data-action="test-drive">Testar</button><button class="ghost" data-action="push-drive">Enviar dados para o Drive</button><button class="ghost" data-action="pull-drive">Carregar do Drive</button></div><p class="muted">${state.settings.lastDriveSync?`Última sincronização: ${new Date(state.settings.lastDriveSync).toLocaleString('pt-BR')}`:'Ainda não sincronizado.'}</p></div><div class="card span-12"><h3>Integração Barraca + Controle de Estoque</h3><p class="muted">Na V6.6.1, a API do Personal lê diretamente as duas planilhas no Drive: Controle da Barraca e Controle de Estoque. A URL antiga da Barraca permanece como compatibilidade, mas o botão abaixo usa a integração central do Drive.</p><div class="form-grid"><label class="full">URL do Web App<input id="setBarracaUrl" value="${state.settings.barracaUrl||''}" placeholder="https://script.google.com/macros/s/.../exec"></label><label>Integração<select id="setBarracaEnabled"><option value="false" ${!state.settings.barracaEnabled?'selected':''}>Desativada</option><option value="true" ${state.settings.barracaEnabled?'selected':''}>Ativada</option></select></label><label>Valor sincronizado<input value="Lucro da Barraca menos Estoque" disabled></label><label>Abater do lucro<select id="setBusinessMode"><option value="compras" ${state.settings.businessDiscountMode!=='consumo'?'selected':''}>Compras do estoque no mês</option><option value="consumo" ${state.settings.businessDiscountMode==='consumo'?'selected':''}>Estoque consumido pela Barraca</option></select></label></div><div class="row"><button class="primary" data-action="save-barraca-settings">Salvar integração</button><button class="ghost" data-action="sync-business">Atualizar Barraca + Estoque</button></div><p id="barracaMsg" class="muted">${state.businessData?.lastSync?`Última atualização integrada: ${new Date(state.businessData.lastSync).toLocaleString('pt-BR')}`:'Ainda não houve atualização integrada.'}</p></div></div>`}
 function listRows(arr,type){if(!arr.length)return'<p class="muted">Nenhum item cadastrado.</p>';return `<table>${arr.map(x=>`<tr><td><strong>${x.name||x.type||'Item'}</strong><div class="mini muted">${x.cat||x.type||x.priority||''}</div></td><td>${money(x.value??x.balance??x.target??0)}</td><td><button class="ghost" data-delete="${type}:${x.id}">Excluir</button></td></tr>`).join('')}</table>`}
 const views={home,income,budget,debts:debtsView,goals,investments,patrimony,calendar,simulator,importer,reports,personal,settings};
 
@@ -374,6 +375,10 @@ function action(a){
  if(a==='pf-cloud-send')return pfCloud.send();
  if(a==='pf-cloud-receive')return pfCloud.receive();
  if(a==='pf-cloud-disconnect')return pfCloud.disconnect();
+ if(a==='pf-cloud-history')return pfCloud.history();
+ if(a==='pf-cloud-restore')return pfCloud.receive(true);
+ if(a==='pf-cloud-backup')return pfCloud.downloadBackup();
+ if(a==='pf-cloud-auto')return pfCloud.toggleAuto();
  if(a==='close')return closeModal();
  if(a==='open-personal'){page='personal';return render()}
  if(a==='quick-money'){page='simulator';return render()}
@@ -431,85 +436,173 @@ async function pfHostedBootstrap(){
 }
 
 const pfCloud=(()=>{
- const scope='https://www.googleapis.com/auth/drive.file', marker='pf-preview-snapshot-v2', api='https://www.googleapis.com/drive/v3';
- let token=null,expires=0,busy=false,msg='Aguardando conexão Google.';
+ const scope='https://www.googleapis.com/auth/drive.file', marker='pf-full-preview-v1', api='https://www.googleapis.com/drive/v3', origin='https://personal-financeiro.pages.dev';
+ const clientId='813189699634-kavqlsrb1sa3m0aeb5anhahd2oqhh6ba.apps.googleusercontent.com';
+ const baseKey=KEY+'.cloudPreviewBase', backupKey=KEY+'.beforeCloudRestore';
+ let token=null,expires=0,account='',busy=false,auto=false,timer=0,stale=false,msg='Aguardando conexão Google.',versions=[],head=null;
+ const el=id=>document.getElementById(id);
+ const current=()=>JSON.stringify(state);
+ const authorized=()=>location.origin===origin&&!!token&&Date.now()<expires;
  function refresh(){
-  const el=document.getElementById('pfCloudStatus');if(el)el.textContent=msg;
-  for(const id of ['pfCloudSend','pfCloudReceive','pfCloudDisconnect']){const b=document.getElementById(id);if(b)b.disabled=busy||!token||Date.now()>=expires;}
-  const c=document.querySelector('[data-action="pf-cloud-connect"]');if(c)c.disabled=busy;
+  const allowed=authorized()&&!busy&&!stale;
+  if(el('pfCloudStatus'))el('pfCloudStatus').textContent=msg;
+  for(const id of ['pfCloudSend','pfCloudReceive','pfCloudHistory','pfCloudRestore','pfCloudAuto'])if(el(id))el(id).disabled=!allowed;
+  if(el('pfCloudAuto'))el('pfCloudAuto').textContent=auto?'Desativar envio automático':'Ativar envio automático';
+  if(el('pfCloudDisconnect'))el('pfCloudDisconnect').disabled=busy||!token;
+  const c=document.querySelector('[data-action="pf-cloud-connect"]');if(c)c.disabled=busy||location.origin!==origin||stale;
+  if(el('pfCloudVersions')){
+   const select=el('pfCloudVersions'),previous=select.value;select.replaceChildren();
+   for(const f of versions){const o=document.createElement('option');o.value=f.id;o.textContent=new Date(f.createdTime).toLocaleString('pt-BR')+(f.id===head?.id?' — atual':'')+' — '+f.id.slice(-8);select.append(o)}
+   if(versions.some(f=>f.id===previous))select.value=previous;
+   select.disabled=!allowed||!versions.length;
+  }
  }
  function say(t){msg=t;refresh()}
- function finish(){busy=false;refresh()}
- function connect(){
-  if(busy)return;
-  const id=document.getElementById('pfOauthId')?.value.trim();
-  if(!id||!/^[a-zA-Z0-9._-]+\.apps\.googleusercontent\.com$/.test(id))return say('Informe um Client ID válido.');
-  if(!window.google?.accounts?.oauth2)return say('Autorização Google ainda não carregada. Recarregue a página.');
-  token=null;expires=0;busy=true;say('Autorize sua conta Google.');
-  try{
-   google.accounts.oauth2.initTokenClient({client_id:id,scope,include_granted_scopes:false,
-   callback:r=>{
-    if(r.error||!r.access_token||!google.accounts.oauth2.hasGrantedAllScopes(r,scope)){say('Autorização não concluída.');finish();return;}
-    token=r.access_token;expires=Date.now()+Number(r.expires_in||3600)*1000-30000;
-    say('Conectado. Escolha enviar ou carregar o teste.');finish();
-   },error_callback:e=>{say('Falha na autorização: '+(e.type||'pop-up'));finish();}
-   }).requestAccessToken({prompt:'select_account'});
-  }catch(e){say('Falha ao iniciar autorização.');finish();}
- }
+ function stopAuto(){auto=false;clearTimeout(timer);refresh()}
+ function finish(){busy=false;refresh();if(auto&&authorized()&&!stale){const b=base();if(b?.account===account&&b.hash!==current())schedule()}}
+ function base(){try{return JSON.parse(localStorage.getItem(baseKey)||'null')}catch{return null}}
+ function setBase(id,raw){localStorage.setItem(baseKey,JSON.stringify({account,id,hash:raw}));}
+ // No persistent access token. The base records the exact last synchronized state to identify local changes.
+ function localUnchanged(raw){return current()===raw&&(localStorage.getItem(KEY)===raw||(!localStorage.getItem(KEY)&&raw===JSON.stringify(clone(defaultState))))&&!stale}
  async function request(url,options={}){
-  if(!token||Date.now()>=expires)throw new Error('Conecte novamente ao Google.');
+  if(!authorized())throw Error('Conecte novamente no endereço oficial.');
   const response=await fetch(url,{...options,headers:{...options.headers,Authorization:'Bearer '+token},cache:'no-store',redirect:'error'});
-  if(!response.ok){if(response.status===401){token=null;expires=0}throw new Error('Google Drive: HTTP '+response.status);}
+  if(!response.ok){if(response.status===401){token=null;expires=0;stopAuto()}throw Error('Google Drive: HTTP '+response.status)}
   return response.json();
  }
- function demo(){return {name:'Salário Teste',type:'Fixa',origin:'Pessoal',expected:5000,conservative:5000,active:true}}
- function isDemoSource(x){return x&&Number(x.expected)===5000&&x.type==='Fixa'&&/^sal[aá]rio\s+teste$/i.test(String(x.name||'').trim())}
- function isSafeLocal(){
-  const current=clone(state),blank=clone(defaultState);
-  const sources=current.incomeSources||[];
-  if(sources.length&&!(sources.length===1&&isDemoSource(sources[0])))return false;
-  current.incomeSources=[];blank.incomeSources=[];
-  delete current.settings;delete blank.settings;
-  return JSON.stringify(current)===JSON.stringify(blank);
+ async function list(){
+  let all=[],next='';
+  do{
+   const q=new URLSearchParams({q:"trashed = false and appProperties has { key='aplicativo' and value='"+marker+"' }",fields:'nextPageToken,files(id,name,createdTime,appProperties)',pageSize:'1000'});
+   if(next)q.set('pageToken',next);
+   const result=await request(api+'/files?'+q);all.push(...(result.files||[]));next=result.nextPageToken||'';
+   if(all.length>10000)throw Error('Histórico muito grande. Nenhuma alteração efetuada.');
+  }while(next);
+  const ids=new Set(all.map(f=>f.id)),parents=new Set();
+  for(const f of all){
+   const parent=f.appProperties?.parent;
+   if(!f.name.startsWith('PF-SNAPSHOT-TESTE-')||!parent||(parent!=='root'&&!ids.has(parent)))throw Error('Histórico incompleto ou incompatível. Nenhuma alteração efetuada.');
+   if(parent!=='root')parents.add(parent);
+  }
+  const heads=all.filter(f=>!parents.has(f.id));
+  versions=all.sort((a,b)=>String(b.createdTime).localeCompare(String(a.createdTime))||b.id.localeCompare(a.id));
+  head=heads.length===1?heads[0]:null;refresh();
+  if(all.length&&heads.length!==1)throw Error('Conflito entre versões no Drive. Cópias preservadas; envio e restauração bloqueados até revisão.');
+  return head;
  }
- async function send(){
-  if(busy||!token)return;
-  busy=true;say('Preparando cópia fictícia...');
+ function validate(raw){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Estado inválido.');
+  for(const k of Object.keys(defaultState)){
+   const d=defaultState[k],v=raw[k];
+   if(Array.isArray(d)&&!Array.isArray(v))throw Error('Campo inválido: '+k);
+   if(d&&!Array.isArray(d)&&typeof d==='object'&&(!v||typeof v!=='object'||Array.isArray(v)))throw Error('Campo inválido: '+k);
+  }
+  return raw;
+ }
+ function safeState(raw){
+  const copy=clone(validate(raw));
+  // Keep old integration settings locally; do not upload endpoint URLs or activate legacy connections.
+  copy.settings.driveUrl='';copy.settings.barracaUrl='';copy.settings.driveEnabled=false;copy.settings.driveAutoSync=false;copy.settings.barracaEnabled=false;copy.settings.businessAutoSync=false;
+  return copy;
+ }
+ async function read(f){
+  const data=await request(api+'/files/'+encodeURIComponent(f.id)+'?alt=media');
+  if(data?.formato!==marker||data.ficticio!==true||data.parent!==f.appProperties.parent||data.nonce!==f.appProperties.nonce)throw Error('Cópia incompatível.');
+  return safeState(data.state);
+ }
+ function connect(){
+  if(busy||stale)return;
+  if(location.origin!==origin)return say('Use exclusivamente '+origin);
+  if(!window.google?.accounts?.oauth2)return say('Autorização Google ainda não carregada. Atualize a página.');
+  stopAuto();token=null;account='';busy=true;say('Autorize sua conta Google.');
   try{
-   if(!confirm('Criar uma nova cópia fictícia de R$ 5.000,00 no Drive? Nenhum dado pessoal será enviado.')){say('Envio cancelado.');return}
-   const nonce=crypto.randomUUID(),payload={formato:marker,ficticio:true,nonce,source:demo()};
-   const name='PF-PREVIA-PF2-'+nonce+'.json', boundary='pf_'+nonce;
-   const meta={name,mimeType:'application/json',appProperties:{aplicativo:marker}};
+   google.accounts.oauth2.initTokenClient({client_id:clientId,scope,include_granted_scopes:false,
+    callback:async r=>{
+     try{
+      if(r.error||!r.access_token||!google.accounts.oauth2.hasGrantedAllScopes(r,scope))throw Error('Autorização não concluída.');
+      token=r.access_token;expires=Date.now()+Number(r.expires_in||3600)*1000-30000;
+      const about=await request(api+'/about?fields=user(permissionId)');
+      account=about.user?.permissionId||'';if(!account)throw Error('Conta Google não identificada.');
+      const h=await list();
+      say(h?'Conectado. Há versões de teste no Drive. Carregue a atual antes de editar em outro aparelho.':'Conectado. Ainda não há versões completas de teste.');
+     }catch(e){stopAuto();say('Atenção: '+e.message)}finally{finish()}
+    },error_callback:e=>{say('Falha na autorização: '+(e.type||'pop-up'));finish()}
+   }).requestAccessToken({prompt:'select_account'});
+  }catch(e){say('Falha ao iniciar autorização.');finish()}
+ }
+ async function send(automatic=false){
+  if(busy||!authorized()||stale)return;
+  if(!automatic&&!confirm('Enviar uma nova versão de TODOS os dados deste aparelho? Confirme que são dados fictícios de teste, sem informações reais.'))return;
+  busy=true;say('Conferindo versões e alterações...');
+  try{
+   const raw=current(),data=safeState(JSON.parse(raw)),b=base(),h=await list();
+   if(h&&(!b||b.account!==account||b.id!==h.id))throw Error('O Drive tem uma versão diferente. Exporte seus dados locais e carregue a versão atual antes de enviar.');
+   if(!h&&b?.account===account&&b.id)throw Error('Histórico remoto desapareceu. Envio interrompido.');
+   if(automatic&&(!b||b.account!==account||!h||b.id!==h.id))throw Error('Envio automático exige uma versão previamente sincronizada.');
+   if(h&&b.hash===raw){say('Sem alterações desde a última sincronização.');return}
+   if(!localUnchanged(raw))throw Error('Os dados mudaram durante a conferência. Tente novamente.');
+   const parent=h?.id||'root',nonce=crypto.randomUUID();
+   const payload={formato:marker,ficticio:true,nonce,parent,state:data};
+   const name='PF-SNAPSHOT-TESTE-'+nonce+'.json',boundary='pf_'+nonce;
+   const meta={name,mimeType:'application/json',appProperties:{aplicativo:marker,parent,nonce}};
    const body=new Blob(['--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n',JSON.stringify(meta),'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n',JSON.stringify(payload),'\r\n--'+boundary+'--\r\n'],{type:'multipart/related; boundary='+boundary});
-   const f=await request('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name',{method:'POST',headers:{'Content-Type':body.type},body});
-   if(!f.id||f.name!==name)throw new Error('Criação não confirmada.');
-   const got=await request(api+'/files/'+encodeURIComponent(f.id)+'?alt=media');
-   if(got.formato!==marker||got.ficticio!==true||got.nonce!==nonce||got.source?.expected!==5000)throw new Error('A leitura não confirmou a cópia.');
-   say('Sucesso: renda fictícia de R$ 5.000,00 salva e conferida no Drive.');
-  }catch(e){say('Falha: '+e.message)}finally{finish()}
+   if(body.size>5*1024*1024)throw Error('Cópia maior que 5 MB. Exporte o JSON local; esta prévia não envia arquivos grandes.');
+   const f=await request('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,appProperties',{method:'POST',headers:{'Content-Type':body.type},body});
+   if(!f.id||f.name!==name)throw Error('Criação não confirmada.');
+   const checked=await read(f);
+   if(JSON.stringify(checked)!==JSON.stringify(data))throw Error('Conteúdo da versão não confirmado.');
+   const latest=await list();if(latest?.id!==f.id)throw Error('Outra versão apareceu. Cópias preservadas; envio interrompido.');
+   setBase(f.id,raw);
+   say('Nova versão completa de teste salva e conferida no Drive.'+(current()!==raw?' Há alterações locais posteriores.':''));
+  }catch(e){stopAuto();say('Envio bloqueado: '+e.message)}finally{finish()}
  }
- async function receive(){
-  if(busy||!token)return;
-  busy=true;say('Procurando a última cópia de teste...');
+ function schedule(){
+  if(!auto||!authorized()||stale||busy)return;
+  clearTimeout(timer);timer=setTimeout(()=>send(true),12000);
+ }
+ function changed(){if(auto)schedule()}
+ async function history(){
+  if(busy||!authorized()||stale)return;
+  busy=true;say('Consultando versões...');
+  try{await list();say(versions.length+' versão(ões) de teste disponíveis. Nenhuma informação local foi modificada.')}
+  catch(e){stopAuto();say(e.message)}finally{finish()}
+ }
+ async function receive(older=false){
+  if(busy||!authorized()||stale)return;
+  const selected=el('pfCloudVersions')?.value;stopAuto();busy=true;say('Conferindo versão e backup local...');
   try{
-   if(!isSafeLocal())throw new Error('Há outros dados neste navegador. Não vamos substituí-los.');
-   const before=JSON.stringify(state);
-   const qs=new URLSearchParams({q:"trashed = false and appProperties has { key='aplicativo' and value='"+marker+"' }",fields:'files(id,name,createdTime),nextPageToken',orderBy:'createdTime desc',pageSize:'10'});
-   const result=await request(api+'/files?'+qs);
-   const f=result.files?.[0];if(!f||!f.name.startsWith('PF-PREVIA-PF2-'))throw new Error('Nenhuma cópia de teste encontrada. Envie primeiro em um dispositivo.');
-   const got=await request(api+'/files/'+encodeURIComponent(f.id)+'?alt=media');
-   if(got.formato!==marker||got.ficticio!==true||!isDemoSource(got.source))throw new Error('Arquivo incompatível com esta prévia.');
-   if(JSON.stringify(state)!==before||!isSafeLocal())throw new Error('Estado local alterado durante a leitura. Tente novamente.');
-   if(!confirm('Carregar a renda fictícia de R$ 5.000,00 neste dispositivo?')){say('Restauração cancelada.');return;}
-   const next=clone(state);next.incomeSources=[{id:uid(),...demo()}];
-   localStorage.setItem(KEY,JSON.stringify(next));state=next;render();
-   say('Sucesso: renda de teste recuperada e salva no navegador. Confira o painel Início.');
-  }catch(e){say('Falha: '+e.message)}finally{finish()}
+   const raw=current(),h=await list();
+   if(!h)throw Error('Nenhuma versão completa de teste encontrada.');
+   const f=older?versions.find(x=>x.id===selected):h;
+   if(!f)throw Error('Selecione uma versão.');
+   const data=await read(f),latest=await list();
+   if(latest?.id!==h.id||!localUnchanged(raw))throw Error('Dados alterados durante a leitura. Tente novamente.');
+   if(!confirm('Restaurar esta versão de teste neste aparelho? Os dados locais atuais serão guardados em uma cópia de recuperação. O Drive não será alterado.')){say('Restauração cancelada.');return}
+   // Persist backup before replacing state. If quota fails, stop without replacing.
+   localStorage.setItem(backupKey,raw);
+   const next=migrate(data),nextRaw=JSON.stringify(next);
+   localStorage.setItem(KEY,nextRaw);state=next;
+   // Restoring a historical snapshot does not make it the current cloud version. A later manual send creates a new descendant.
+   setBase(h.id,f.id===h.id?nextRaw:'');
+   render();say('Versão de teste restaurada. Backup local anterior preservado.'+(f.id===h.id?'':' Versão histórica carregada; envie manualmente se quiser criar uma nova versão.'));
+  }catch(e){say('Restauração bloqueada: '+e.message)}finally{finish()}
  }
- function disconnect(){if(busy)return;token=null;expires=0;say('Sessão local encerrada. Nenhuma permissão Google foi revogada.')}
- return {connect,send,receive,disconnect,refresh};
+ function toggleAuto(){
+  if(!authorized()||busy||stale)return;
+  if(auto){stopAuto();say('Envio automático desativado.');return}
+  const b=base();if(!b||b.account!==account||!b.id||!b.hash){say('Envie ou carregue a versão atual antes de ativar o automático.');return}
+  if(!confirm('Ativar envio automático somente nesta sessão? Use exclusivamente dados fictícios. Cada alteração salva poderá criar uma versão no Drive.'))return;
+  auto=true;say('Envio automático de teste ativado nesta sessão.');if(b.hash!==current())schedule();
+ }
+ function downloadBackup(){
+  const raw=localStorage.getItem(backupKey);if(!raw){say('Ainda não há backup de recuperação neste navegador.');return}
+  const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='personal-financeiro-antes-restauracao.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }
+ function disconnect(){if(busy)return;stopAuto();token=null;expires=0;account='';say('Sessão encerrada. Nenhum arquivo foi excluído.')}
+ window.addEventListener('storage',e=>{if(e.key===KEY||e.key===baseKey||e.key===null){stale=true;stopAuto();say('Outra aba alterou os dados. Recarregue esta página antes de sincronizar.')}});
+ window.addEventListener('offline',()=>{stopAuto();say('Sem internet. Dados locais preservados; automático desativado.')});
+ return {connect,send,receive,history,toggleAuto,downloadBackup,disconnect,refresh,changed};
 })();
-
 pfHostedBootstrap();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(console.warn);
 
