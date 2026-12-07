@@ -17,6 +17,11 @@
 
 .cat-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:14px}.cat-chip{border:1px solid #dbe3ef;border-radius:14px;padding:12px;background:#f8fafc;display:flex;justify-content:space-between;gap:12px;align-items:center}.cat-chip span{font-size:13px;color:#64748b}.cat-chip strong{font-size:15px}.row select{min-width:170px}.import-preview{max-height:55vh;overflow:auto;margin-top:14px}.import-preview table{min-width:880px}@media(max-width:760px){.cat-summary{grid-template-columns:1fr}.row{flex-wrap:wrap}.row select{width:100%}}
 
+
+.pf-google-status{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid transparent;border-radius:10px;padding:10px 15px;font:inherit;font-weight:700;color:#fff;white-space:nowrap;cursor:pointer;line-height:1.35;box-shadow:0 1px 2px #00000012}
+.pf-google-status::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor;flex:none}
+.pf-google-on{background:#15803d!important;border-color:#166534!important;color:#fff!important}.pf-google-off{background:#b91c1c!important;border-color:#991b1b!important;color:#fff!important}.pf-google-status:hover:not(:disabled){filter:brightness(.92)}.pf-google-status:focus-visible{outline:3px solid #94a3b8;outline-offset:2px}.pf-google-status:disabled{cursor:default}
+@media(max-width:600px){.pf-google-status{white-space:normal;text-align:center}}
 </style>
 
 <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -36,6 +41,7 @@
       <header class="topbar">
         <div><h1 id="pageTitle">Início</h1><p id="pageSubtitle">Seu painel financeiro inteligente</p></div>
         <div class="top-actions">
+          <button id="pfGoogleHome" class="pf-google-status pf-google-off" type="button" data-action="pf-google-status">Conectar ao Google</button>
           <button class="ghost" data-action="quick-money">+ Dinheiro disponível</button>
           <button class="ghost" data-action="quick-buy">Posso comprar?</button>
           <button class="primary" data-action="open-personal">Personal</button>
@@ -47,6 +53,6 @@
   <div id="modalBackdrop" class="modal-backdrop hidden"><div id="modal" class="modal"></div></div>
   <div id="toast" class="toast hidden"></div>
 <script src="/real/install-v1.js"></script>
-<script src="/real/app-v13.js"></script>
+<script src="/real/app-v14.js"></script>
 </body>
 </html>
