@@ -1,5 +1,5 @@
-const CACHE='pf-real-shell-v3';
-const FILES=['/real/index.html','/real/app-v11.js','/real/install-v1.js','/real/manifest.webmanifest','/icon-192.png','/icon-512.png'];
+const CACHE='pf-real-shell-v4';
+const FILES=['/real/index.html','/real/app-v12.js','/real/install-v1.js','/real/manifest.webmanifest','/icon-192.png','/icon-512.png'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES.map(path=>new Request(path,{cache:'reload',credentials:'omit'}))))));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('pf-real-shell-')&&k!==CACHE).map(k=>caches.delete(k))))));
 self.addEventListener('fetch',event=>{
