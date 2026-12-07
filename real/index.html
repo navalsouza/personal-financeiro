@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob: https://*.googleusercontent.com; connect-src 'self' https://www.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob: https://*.googleusercontent.com; connect-src 'self' https://www.googleapis.com https://accounts.google.com/gsi/; frame-src 'self' https://accounts.google.com/gsi/; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0f172a">
 <meta name="description" content="Personal Financeiro — planejador financeiro pessoal do 0 ao 100">
@@ -41,12 +41,12 @@
           <button class="primary" data-action="open-personal">Personal</button>
         </div>
       </header>
-      <div style="padding:12px 20px;background:#fff3cd;color:#664d03" role="status"><strong>Ambiente real:</strong> sincronização manual e automática opcional com Google Drive. Mantenha seu backup original. PDF e integrações comerciais ainda desativados.</div><div id="pfSyncSummary" role="status" aria-live="polite" style="padding:8px 20px;color:#334155;background:#f1f5f9;font-size:13px;overflow-wrap:anywhere">Sincronização desativada.</div><section id="content" class="content"></section>
+      <div style="padding:12px 20px;background:#fff3cd;color:#664d03" role="status"><strong>Ambiente real:</strong> sincronização manual e automática opcional com Google Drive. Mantenha seu backup original. Importação PDF disponível para teste; integrações comerciais ainda desativadas.</div><div id="pfSyncSummary" role="status" aria-live="polite" style="padding:8px 20px;color:#334155;background:#f1f5f9;font-size:13px;overflow-wrap:anywhere">Sincronização desativada.</div><section id="content" class="content"></section>
     </main>
   </div>
   <div id="modalBackdrop" class="modal-backdrop hidden"><div id="modal" class="modal"></div></div>
   <div id="toast" class="toast hidden"></div>
 <script src="/real/install-v1.js"></script>
-<script src="/real/app-v9.js"></script>
+<script src="/real/app-v10.js"></script>
 </body>
 </html>
