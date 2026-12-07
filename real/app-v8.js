@@ -521,7 +521,7 @@ const pfCloud=(()=>{
  function connect(){
   if(busy||stale)return;
   if(location.origin!==origin)return say('Use exclusivamente '+origin);
-  if(!window.google?.accounts?.oauth2)return say('Autorização Google ainda não carregada. Atualize a página.');
+  if(!window.google?.accounts?.oauth2){say('Autorização Google ainda não carregada. Abra diretamente no Chrome e atualize a página.');alert(msg);return;}
   stopAuto();token=null;account='';busy=true;say('Autorize sua conta Google.');
   try{
    google.accounts.oauth2.initTokenClient({client_id:clientId,scope,include_granted_scopes:false,
@@ -537,10 +537,10 @@ const pfCloud=(()=>{
       if(!pinned){if(!confirm('Vincular este ambiente financeiro à conta '+email+'? Confirme que é sua conta pessoal correta.'))throw Error('Vinculação cancelada.');localStorage.setItem(accountKey,account);}
       const h=await list(true);
       say(h?'Conectado. Há versões reais no Drive. Carregue a atual antes de editar em outro aparelho.':versions.length?'Conflito detectado. Baixe as versões para revisão; envio e restauração bloqueados.':'Conectado. Ainda não há versões financeiras.');
-     }catch(e){stopAuto();token=null;expires=0;account='';say('Atenção: '+e.message)}finally{finish()}
-    },error_callback:e=>{say('Falha na autorização: '+(e.type||'pop-up'));finish()}
+     }catch(e){stopAuto();token=null;expires=0;account='';say('Falha na conexão: '+e.message);alert(msg)}finally{finish()}
+    },error_callback:e=>{say('Falha na autorização: '+(e.type||'pop-up')+'. Abra diretamente no Chrome e tente novamente.');finish();alert(msg)}
    }).requestAccessToken({prompt:'select_account'});
-  }catch(e){say('Falha ao iniciar autorização.');finish()}
+  }catch(e){say('Falha ao iniciar autorização: '+e.message);finish();alert(msg)}
  }
  async function send(automatic=false){
   if(busy||!authorized()||!account||stale||automatic)return;
@@ -581,11 +581,11 @@ const pfCloud=(()=>{
   catch(e){stopAuto();say(e.message)}finally{finish()}
  }
  async function receive(older=false){
-  if(busy||!authorized()||!account||stale)return;
+  if(busy){alert('Há uma operação em andamento.');return}if(!authorized()||!account||stale){alert('Não foi possível iniciar a recuperação. Reconecte ao Google ou recarregue a página.');return}
   const selected=el('pfCloudVersions')?.value;stopAuto();busy=true;say('Conferindo versão e backup local...');
   try{
    const raw=current(),h=await list();
-   if(!h)throw Error('Nenhuma versão financeira encontrada.');
+   if(!h)throw Error('Nenhuma versão financeira encontrada nesta conta Google. Confira se é a mesma conta usada no computador.');
    const f=older?versions.find(x=>x.id===selected):h;
    if(!f)throw Error('Selecione uma versão.');
    const data=await read(f),latest=await list();
@@ -600,8 +600,8 @@ const pfCloud=(()=>{
    setBase(h.id,f.id===h.id?digest:'');
    try{pfWriteLocal(next)}catch(e){if(previousBase===null)localStorage.removeItem(baseKey);else localStorage.setItem(baseKey,previousBase);throw e}
    state=next;
-   render();say('Versão financeira restaurada. Backup local anterior preservado.'+(f.id===h.id?'':' Versão histórica carregada; envie manualmente se quiser criar uma nova versão.'));
-  }catch(e){say('Restauração bloqueada: '+e.message)}finally{finish()}
+   render();say('Versão financeira restaurada. Backup local anterior preservado.'+(f.id===h.id?'':' Versão histórica carregada; envie manualmente se quiser criar uma nova versão.'));alert(msg+' Confira seus registros no menu Início.');
+  }catch(e){say('Restauração bloqueada: '+e.message);alert(msg)}finally{finish()}
  }
  function toggleAuto(){say('Envio automático ainda desativado no ambiente real.');}
  async function exportVersion(){
