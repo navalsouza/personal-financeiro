@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<meta name="description" content="Personal Financeiro — planejador financeiro pessoal do 0 ao 100">
+<title>Personal Financeiro — Ambiente real local</title>
+
+<link rel="apple-touch-icon" href="../icon-192.png">
+<style>
+:root{font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#0f172a;background:#f8fafc;--card:#fff;--muted:#64748b;--line:#e2e8f0;--accent:#0f172a;--good:#166534;--warn:#92400e;--bad:#991b1b}*{box-sizing:border-box}body{margin:0}.app-shell{display:grid;grid-template-columns:250px 1fr;min-height:100vh}.sidebar{background:#0f172a;color:#fff;padding:20px 14px;display:flex;flex-direction:column;gap:18px}.brand{display:flex;gap:10px;align-items:center}.brand-mark{width:40px;height:40px;border-radius:12px;background:#fff;color:#0f172a;display:grid;place-items:center;font-weight:800}.brand small{display:block;color:#cbd5e1}.nav{display:grid;gap:6px}.nav button{width:100%;text-align:left;border:0;border-radius:10px;padding:10px 12px;background:transparent;color:#cbd5e1;cursor:pointer}.nav button.active,.nav button:hover{background:#1e293b;color:#fff}.sidebar-footer{margin-top:auto;display:grid;gap:8px}.main{min-width:0}.topbar{display:flex;justify-content:space-between;gap:16px;align-items:center;padding:22px 28px;border-bottom:1px solid var(--line);background:#fff;position:sticky;top:0;z-index:2}.topbar h1{margin:0;font-size:24px}.topbar p{margin:4px 0 0;color:var(--muted)}.top-actions{display:flex;gap:8px;flex-wrap:wrap}.content{padding:24px 28px}.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:16px}.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:0 1px 2px rgba(15,23,42,.04)}.span-3{grid-column:span 3}.span-4{grid-column:span 4}.span-6{grid-column:span 6}.span-8{grid-column:span 8}.span-12{grid-column:span 12}.kpi{font-size:28px;font-weight:800;margin:6px 0}.muted{color:var(--muted)}.primary,.ghost{border-radius:10px;padding:10px 13px;cursor:pointer}.primary{border:1px solid #0f172a;background:#0f172a;color:#fff}.ghost{border:1px solid var(--line);background:#fff;color:#0f172a}.sidebar .ghost{background:#111827;border-color:#334155;color:#fff}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.between{justify-content:space-between}.progress{height:10px;background:#e2e8f0;border-radius:99px;overflow:hidden}.progress>span{display:block;height:100%;background:#0f172a}.badge{display:inline-block;border-radius:999px;padding:5px 9px;font-size:12px;background:#e2e8f0}.good{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}table{width:100%;border-collapse:collapse}th,td{padding:10px;border-bottom:1px solid var(--line);text-align:left}input,select,textarea{width:100%;padding:10px 11px;border:1px solid #cbd5e1;border-radius:10px;background:#fff}.form-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.form-grid .full{grid-column:1/-1}.modal-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.55);display:grid;place-items:center;padding:20px;z-index:10}.modal{background:#fff;border-radius:18px;max-width:640px;width:100%;padding:20px;max-height:90vh;overflow:auto}.hidden{display:none!important}.toast{position:fixed;right:20px;bottom:20px;background:#0f172a;color:#fff;padding:12px 16px;border-radius:10px;z-index:20}.list{display:grid;gap:10px}.list-item{border:1px solid var(--line);border-radius:12px;padding:12px}.score-ring{width:130px;height:130px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(#0f172a calc(var(--score)*1%),#e2e8f0 0);position:relative}.score-ring:after{content:"";position:absolute;width:98px;height:98px;border-radius:50%;background:white}.score-ring strong{position:relative;z-index:1;font-size:32px}.mini{font-size:12px}.hero{display:flex;gap:24px;align-items:center}.section-title{margin:0 0 12px}.file-label{display:block;text-align:center}.danger{border-color:#fecaca;background:#fff1f2}.success{border-color:#bbf7d0;background:#f0fdf4}@media(max-width:900px){.app-shell{grid-template-columns:1fr}.sidebar{position:sticky;top:0;z-index:5;flex-direction:row;align-items:center;overflow:auto}.brand{min-width:190px}.nav{display:flex}.nav button{white-space:nowrap}.sidebar-footer{display:none}.topbar{position:static}.span-3,.span-4,.span-6,.span-8{grid-column:span 12}}@media(max-width:600px){.content{padding:16px}.topbar{padding:16px;align-items:flex-start;flex-direction:column}.form-grid{grid-template-columns:1fr}.hero{align-items:flex-start;flex-direction:column}}
+
+.file-drop{display:flex;flex-direction:column;gap:4px;border:2px dashed #cbd5e1;border-radius:16px;padding:26px;cursor:pointer;background:#f8fafc}.file-drop:hover{border-color:#64748b}.import-preview{max-height:420px;overflow:auto;margin:14px 0;border:1px solid #e2e8f0;border-radius:12px}.import-preview table{min-width:850px}.imp-cat{min-width:150px}
+
+.cat-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:14px}.cat-chip{border:1px solid #dbe3ef;border-radius:14px;padding:12px;background:#f8fafc;display:flex;justify-content:space-between;gap:12px;align-items:center}.cat-chip span{font-size:13px;color:#64748b}.cat-chip strong{font-size:15px}.row select{min-width:170px}.import-preview{max-height:55vh;overflow:auto;margin-top:14px}.import-preview table{min-width:880px}@media(max-width:760px){.cat-summary{grid-template-columns:1fr}.row{flex-wrap:wrap}.row select{width:100%}}
+
+</style>
+
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark">PF</div><div><strong>Personal Financeiro</strong><small>Do 0 ao 100</small></div></div>
+      <nav id="nav" class="nav"></nav>
+      <div class="sidebar-footer">
+        <button class="ghost" data-action="export">Exportar dados</button>
+        <label class="ghost file-label">Importar dados<input id="importFile" type="file" accept="application/json" hidden></label>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div><h1 id="pageTitle">Início</h1><p id="pageSubtitle">Seu painel financeiro inteligente</p></div>
+        <div class="top-actions">
+          <button class="ghost" data-action="quick-money">+ Dinheiro disponível</button>
+          <button class="ghost" data-action="quick-buy">Posso comprar?</button>
+          <button class="primary" data-action="open-personal">Personal</button>
+        </div>
+      </header>
+      <div style="padding:12px 20px;background:#fff3cd;color:#664d03" role="status"><strong>Ambiente real — migração local:</strong> importe seu backup original. Nenhum dado será enviado ao Drive nesta etapa. Não use o ambiente de teste para dados reais.</div><section id="content" class="content"></section>
+    </main>
+  </div>
+  <div id="modalBackdrop" class="modal-backdrop hidden"><div id="modal" class="modal"></div></div>
+  <div id="toast" class="toast hidden"></div>
+<script src="/real/app.js"></script>
+</body>
+</html>
