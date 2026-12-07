@@ -1,0 +1,771 @@
+
+
+const PF_HOSTED_APP_URL = '';
+const PF_MIGRATION_PREVIEW = true;
+function pfHasGasBridge(){return !!(window.google&&google.script&&google.script.run)}
+function pfGasCall(fn,...args){
+  return new Promise((resolve,reject)=>{
+    if(!pfHasGasBridge()) return reject(new Error('Ponte do Apps Script indisponível.'));
+    let runner=google.script.run.withSuccessHandler(resolve).withFailureHandler(err=>reject(new Error(err&&err.message?err.message:String(err))));
+    runner[fn](...args);
+  });
+}
+
+const $=s=>document.querySelector(s);
+const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const pct=n=>`${Number(n||0).toFixed(1).replace('.',',')}%`;
+const KEY='personalFinanceiro.real.v1';
+if(location.origin!=='https://personal-financeiro.pages.dev'||!/^\/real(?:\/|\/index\.html)?$/.test(location.pathname)){
+ document.querySelector('#content').textContent='Ambiente real indisponível neste endereço. Acesse https://personal-financeiro.pages.dev/real/';throw Error('Origem ou caminho incorreto.');
+}
+let pfPersisted=null,pfLoadError=false;
+const monthKey=(d=new Date())=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+const uid=()=>Date.now()+Math.floor(Math.random()*1000);
+
+const defaultState={
+  profile:{name:'',income:0,dependents:0,incomeType:'Mista'},
+  incomeSources:[],
+  incomeEntries:[],
+  transactions:[],importHistory:[],categoryRules:[],
+  expenses:[],
+  debts:[],
+  goals:[],
+  investments:[],cards:[],subscriptions:[],provisions:[],assets:[],
+  habits:{tracking:false,onTime:false,budget:false,contribution:false,consistent:false},
+  settings:{emergencyMonths:6,barracaUrl:'',barracaEnabled:false,barracaUseWithdrawal:false,driveUrl:'',driveEnabled:false,driveAutoSync:true,lastDriveSync:'',businessAutoSync:true,businessDiscountMode:'compras'},
+  businessData:{month:'',barracaProfit:0,barracaRevenue:0,barracaEmployees:0,barracaExpenses:0,stockPurchases:0,stockConsumption:0,stockReimbursable:0,adjustedProfit:0,lastSync:''},
+  history:[]
+};
+
+let state=load();
+let page='home';
+
+function clone(x){return JSON.parse(JSON.stringify(x))}
+
+/* Safe rendering boundary for generated UI: no executable markup, external URLs or inline events. */
+function pfRenderHtml(target,html){
+ const t=document.createElement('template');t.innerHTML=String(html);
+ const tags=new Set(['DIV','STRONG','SMALL','NAV','BUTTON','LABEL','INPUT','HEADER','H1','H2','H3','P','SECTION','SPAN','TABLE','TBODY','THEAD','TFOOT','TR','TH','TD','SELECT','OPTION','BR','B','EM','I','UL','OL','LI','TEXTAREA','HR']);
+ const attrs=new Set(['class','id','type','value','accept','role','aria-live','aria-label','placeholder','selected','disabled','checked','multiple','readonly','min','max','step','size','colspan','rowspan','title','data-action','data-page','data-edit-income','data-delete','data-view-file','data-delete-rule','data-edit-tx','data-i']);
+ for(const n of Array.from(t.content.querySelectorAll('*'))){
+  if(!tags.has(n.tagName)){n.remove();continue}
+  for(const a of Array.from(n.attributes)){
+   if(a.name==='style'){
+    const safe=[];for(const prop of Array.from(n.style)){const v=n.style.getPropertyValue(prop);if(!/url\s*\(|expression\s*\(|@|\\|[<>]/i.test(v)&&(/^(width|height|min-width|max-width|margin(?:-[a-z]+)?|padding(?:-[a-z]+)?|text-align|font-weight|font-size|color|background(?:-color)?|display|gap|flex(?:-[a-z]+)?|grid(?:-[a-z]+)?|border(?:-[a-z]+)?|overflow(?:-[a-z]+)?|white-space|--score)$/.test(prop)))safe.push(prop+':'+v)}
+    n.removeAttribute('style');if(safe.length)n.setAttribute('style',safe.join(';'));continue
+   }
+   if(!attrs.has(a.name))n.removeAttribute(a.name);
+  }
+ }
+ target.replaceChildren(t.content);
+}
+function pfValidateBackup(raw){
+ const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+ if(!plain(raw)||!plain(raw.profile)||!Array.isArray(raw.incomeSources))throw Error('O arquivo não possui a estrutura do Personal Financeiro.');
+ for(const k of Object.keys(defaultState)){
+  if(!Object.prototype.hasOwnProperty.call(raw,k))continue;
+  const v=raw[k],d=defaultState[k];
+  if(Array.isArray(d)&&(!Array.isArray(v)||v.some(x=>!plain(x))))throw Error('Estrutura inválida: '+k);
+  if(plain(d)&&!plain(v))throw Error('Estrutura inválida: '+k);
+ }
+ let count=0;
+ function check(x,depth=0){
+  if(++count>500000||depth>40)throw Error('Arquivo excessivamente complexo.');
+  if(typeof x==='number'&&!Number.isFinite(x))throw Error('Número inválido.');
+  if(typeof x==='string'&&x.length>1000000)throw Error('Campo de texto excessivamente longo.');
+  if(x&&typeof x==='object')for(const k of Object.keys(x)){
+   if(k==='__proto__'||k==='constructor'||k==='prototype')throw Error('Chave não permitida.');
+   check(x[k],depth+1);
+  }
+ }
+ check(raw);
+ if(raw.payrollRecords!==undefined&&(!Array.isArray(raw.payrollRecords)||raw.payrollRecords.some(b=>!b||typeof b.month!=='string'||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(b.month)||!Array.isArray(b.rows)||![b.gross,b.deductions,b.net].every(Number.isSafeInteger)||b.rows.some(r=>!r||typeof r.label!=='string'||![r.pay,r.ded].every(Number.isSafeInteger)))))throw Error('Histórico de BP inválido.');
+ const next=migrate(raw);
+ // Keep endpoint configuration from the old backup, but never activate old API calls.
+ next.settings.driveEnabled=false;next.settings.driveAutoSync=false;next.settings.barracaEnabled=false;next.settings.businessAutoSync=false;
+ return next;
+}
+function pfDownloadJson(raw,name){
+ const u=URL.createObjectURL(new Blob([raw],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
+}
+
+function migrate(raw){
+  const s={...clone(defaultState),...(raw||{})};
+  s.profile={...clone(defaultState.profile),...(raw?.profile||{})};
+  s.settings={...clone(defaultState.settings),...(raw?.settings||{})};
+  s.habits={...clone(defaultState.habits),...(raw?.habits||{})};
+  s.businessData={...clone(defaultState.businessData),...(raw?.businessData||{})};
+  for(const k of ['expenses','debts','goals','investments','cards','subscriptions','provisions','assets','history','transactions','importHistory','categoryRules']) if(!Array.isArray(s[k])) s[k]=[];
+  if(!Array.isArray(s.incomeSources)) s.incomeSources=[];
+  if(!Array.isArray(s.incomeEntries)) s.incomeEntries=[];
+  return s;
+}
+function load(){try{pfPersisted=localStorage.getItem(KEY);return pfPersisted===null?clone(defaultState):pfValidateBackup(JSON.parse(pfPersisted))}catch(e){pfLoadError=true;alert('Não foi possível ler os dados locais. Nenhuma gravação será permitida. Preserve seu backup original.');return clone(defaultState)}}
+function pfWriteLocal(next){
+ if(pfLoadError)throw Error('Dados locais não puderam ser lidos. Nenhum arquivo será substituído.');
+ if(localStorage.getItem(KEY)!==pfPersisted)throw Error('Outra aba modificou os dados. Exporte se necessário e recarregue antes de continuar.');
+ const raw=JSON.stringify(next);localStorage.setItem(KEY,raw);pfPersisted=raw;
+}
+function pfBeforeReplace(raw){if(pfLoadError||localStorage.getItem(KEY)!==pfPersisted)throw Error('Dados locais alterados ou indisponíveis. Recarregue antes de continuar.');
+ localStorage.setItem(KEY+'.beforeImport',raw);
+ if(localStorage.getItem(KEY+'.beforeImport')!==raw)throw Error('Backup local não confirmado.');
+}
+let driveSyncTimer=null;
+let driveSyncBusy=false;
+function save(skipCloud=false){
+ try{pfWriteLocal(state);render();pfCloud.changed()}catch(e){pfCloud.pauseOnError();alert('Dados não salvos: '+e.message+' Exporte uma cópia antes de recarregar.');}
+}
+function scheduleDrivePush(){if(PF_MIGRATION_PREVIEW)return;clearTimeout(driveSyncTimer);driveSyncTimer=setTimeout(()=>pushDriveState(true),1400)}
+function driveBaseUrl(){return String(state.settings?.driveUrl||PF_HOSTED_APP_URL||'').trim()}
+async function driveRequestGet(api){
+  if(PF_MIGRATION_PREVIEW){throw new Error('API bloqueada nesta prévia.');}
+  if(pfHasGasBridge()){
+    if(api==='status') return await pfGasCall('pfClientStatus');
+    if(api==='state') return await pfGasCall('pfClientLoadState');
+  }
+  const url=driveBaseUrl();if(!url)throw new Error('Informe a URL do Web App do Personal Financeiro.');
+  const sep=url.includes('?')?'&':'?';
+  const r=await fetch(`${url}${sep}api=${encodeURIComponent(api)}&_=${Date.now()}`,{cache:'no-store'});
+  if(!r.ok)throw new Error(`HTTP ${r.status}`);return await r.json();
+}
+async function driveRequestPost(payload){
+  if(PF_MIGRATION_PREVIEW){throw new Error('API bloqueada nesta prévia.');}
+  if(pfHasGasBridge()) return await pfGasCall('pfClientSaveState',payload);
+  const url=driveBaseUrl();if(!url)throw new Error('Informe a URL do Web App do Personal Financeiro.');
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload),cache:'no-store'});
+  if(!r.ok)throw new Error(`HTTP ${r.status}`);return await r.json();
+}
+async function pushDriveState(silent=false){
+  if(driveSyncBusy)return; driveSyncBusy=true;
+  try{
+    if(!silent)toast('Salvando no Drive...');
+    const clean=clone(state);clean.settings.lastDriveSync=new Date().toISOString();
+    const data=await driveRequestPost({action:'saveState',state:clean,appVersion:'6.6.2'});
+    if(data.ok===false||data.sucesso===false)throw new Error(data.erro||'Falha ao salvar');
+    state.settings.lastDriveSync=data.updatedAt||clean.settings.lastDriveSync;
+    localStorage.setItem(KEY,JSON.stringify(state));
+    if(!silent){render();toast('Dados salvos no Drive')}
+  }catch(e){if(!silent)alert(`Não foi possível salvar no Drive.\n\n${e.message}`);else console.warn('Drive sync:',e)}finally{driveSyncBusy=false}
+}
+async function pullDriveState(){
+  if(driveSyncBusy)return; driveSyncBusy=true;
+  try{
+    toast('Carregando dados do Drive...');
+    const data=await driveRequestGet('state');
+    if(data.ok===false||data.sucesso===false)throw new Error(data.erro||'Falha ao carregar');
+    if(!data.state)throw new Error('Ainda não existe um estado salvo na planilha. Use “Enviar dados para o Drive” primeiro.');
+    const keepDrive={driveUrl:state.settings.driveUrl,driveEnabled:true,driveAutoSync:state.settings.driveAutoSync};
+    state=migrate(data.state);state.settings={...state.settings,...keepDrive,lastDriveSync:data.updatedAt||state.settings.lastDriveSync||''};
+    localStorage.setItem(KEY,JSON.stringify(state));render();toast('Dados carregados do Drive');
+  }catch(e){alert(`Não foi possível carregar do Drive.\n\n${e.message}`)}finally{driveSyncBusy=false}
+}
+async function testDriveSync(){
+  try{toast('Testando conexão...');const data=await driveRequestGet('status');if(data.ok===false||data.sucesso===false)throw new Error(data.erro||'Resposta inválida');toast(`Drive conectado: ${data.planilha||'Personal Financeiro'}`)}catch(e){alert(`Falha na conexão com o Drive.\n\n${e.message}`)}
+}
+
+function businessNetProfit(){return Number(state.businessData?.adjustedProfit||0)}
+function businessStockCost(){return Number(state.businessData?.stockConsumption||0)}
+function businessStockPurchases(){return Number(state.businessData?.stockPurchases||0)}
+async function syncBusinessIntegrated(silent=false){
+  if(PF_MIGRATION_PREVIEW){if(!silent)toast('Integração bloqueada nesta prévia');return;}
+  if(!state.settings?.driveUrl||!state.settings?.driveEnabled){if(!silent)toast('Ative a conexão com o Drive primeiro');return}
+  try{
+    if(!silent)toast('Atualizando Barraca + Estoque...');
+    let data;
+    if(pfHasGasBridge()) data=await pfGasCall('pfClientBusinessSummary',monthKey());
+    else {
+      const base=driveBaseUrl();
+      const sep=base.includes('?')?'&':'?';
+      const resp=await fetch(`${base}${sep}api=business&competencia=${encodeURIComponent(monthKey())}&_=${Date.now()}`,{cache:'no-store'});
+      if(!resp.ok)throw new Error(`HTTP ${resp.status}`);
+      data=await resp.json();
+    }
+    if(data.ok===false||data.sucesso===false)throw new Error(data.erro||'Resposta inválida');
+    const b=data.barraca||{},e=data.estoque||{},r=data.resultado||{};
+    const mode=state.settings?.businessDiscountMode||'compras';
+    const discount=mode==='consumo'?Number(e.consumoBarraca||0):Number(e.compras||0);
+    const adjusted=Number(b.lucroLiquido||0)-discount;
+    state.businessData={
+      month:String(data.competencia||monthKey()),
+      barracaProfit:Number(b.lucroLiquido||0),
+      barracaRevenue:Number(b.faturamento||0),
+      barracaEmployees:Number(b.funcionarios||0),
+      barracaExpenses:Number(b.despesas||0),
+      stockPurchases:Number(e.compras||0),
+      stockConsumption:Number(e.consumoBarraca||0),
+      stockReimbursable:Number(e.reembolsavel||0),
+      adjustedProfit:adjusted,
+      lastSync:String(data.atualizadoEm||new Date().toISOString())
+    };
+    let src=state.incomeSources.find(s=>s.origin==='Barraca'||(s.name||'').toLowerCase()==='barraca');
+    if(!src){src={id:uid(),name:'Barraca',type:'Negócio',expected:adjusted,conservative:adjusted*.7,active:true,origin:'Barraca'};state.incomeSources.push(src)}
+    src.type='Negócio';src.origin='Barraca';src.active=true;src.expected=adjusted;src.conservative=Math.max(0,adjusted*.7);
+    const competence=String(data.competencia||monthKey());
+    const existing=state.incomeEntries.find(x=>x.barraca&&x.month===competence);
+    const note=`Lucro Barraca ${money(state.businessData.barracaProfit)} · Compras estoque ${money(state.businessData.stockPurchases)} · Consumo estoque ${money(state.businessData.stockConsumption)} · Abatimento usado ${mode==='consumo'?'consumo':'compras'} · Resultado ajustado ${money(adjusted)}`;
+    const entry={id:existing?.id||uid(),sourceId:src.id,sourceName:'Barraca',type:'Negócio',value:adjusted,month:competence,date:new Date().toISOString().slice(0,10),note,barraca:true,businessProfit:state.businessData.barracaProfit,stockConsumption:state.businessData.stockConsumption,stockPurchases:state.businessData.stockPurchases,adjustedProfit:adjusted};
+    if(existing)Object.assign(existing,entry);else state.incomeEntries.push(entry);
+    save(true);localStorage.setItem(KEY,JSON.stringify(state));render();
+    if(state.settings?.driveAutoSync)scheduleDrivePush();
+    if(!silent)toast('Barraca e Estoque atualizados');
+  }catch(e){if(!silent)alert(`Não foi possível atualizar Barraca + Estoque.\n\n${e.message}`);else console.warn('Business sync:',e)}
+}
+function sum(arr,field='value'){return (arr||[]).reduce((a,x)=>a+Number(x[field]||0),0)}
+function essential(){return sum((state.expenses||[]).filter(x=>x.cat==='Essencial'))}
+function expenses(){return sum(state.expenses)}
+function debtPayment(){return sum(state.debts,'payment')}
+function reserve(){const g=(state.goals||[]).find(x=>(x.name||'').toLowerCase().includes('reserva'));return Number(g?.current||0)}
+function assets(){return sum(state.assets,'value')+sum(state.investments,'value')}
+function debts(){return sum(state.debts,'balance')}
+function netWorth(){return assets()-debts()}
+function activeSources(){return (state.incomeSources||[]).filter(x=>x.active!==false)}
+function planningIncome(){
+  const total=activeSources().reduce((a,s)=>{
+    const e=Number(s.expected||0),c=Number(s.conservative||0);
+    if(s.type==='Extra eventual') return a;
+    if(s.type==='Variável recorrente'||s.type==='Negócio') return a+(c||e*.7);
+    return a+(c||e);
+  },0);
+  return total||Number(state.profile.income||0);
+}
+function receivedIncome(month=monthKey()){return (state.incomeEntries||[]).filter(x=>x.month===month).reduce((a,x)=>a+Number(x.value||0),0)}
+function actualSpending(month=monthKey()){return (state.transactions||[]).filter(x=>x.month===month&&x.countAsExpense!==false).reduce((a,x)=>a+Number(x.value||0),0)}
+function importedCredits(month=monthKey()){return (state.transactions||[]).filter(x=>x.month===month&&x.kind==='credit').reduce((a,x)=>a+Math.abs(Number(x.value||0)),0)}
+function cashflow(){return planningIncome()-expenses()-debtPayment()-sum(state.subscriptions,'value')-sum(state.provisions,'monthly')}
+function monthsReserve(){const e=essential();return e?reserve()/e:0}
+function incomeMix(){
+  const src=activeSources(), total=src.reduce((a,s)=>a+Number(s.expected||0),0)||1;
+  return src.map(s=>({...s,share:Number(s.expected||0)/total*100}));
+}
+function incomeBase(){return activeSources().filter(s=>s.type==='Fixa').reduce((a,s)=>a+Number(s.expected||0),0)}
+function variableAverage(){return activeSources().filter(s=>['Variável recorrente','Negócio'].includes(s.type)).reduce((a,s)=>a+Number(s.conservative||s.expected||0),0)}
+function score(){
+ let org=Math.min(10,4+[state.expenses.length,state.goals.length,state.debts.length,state.assets.length,state.incomeSources.length].filter(n=>n>0).length);
+ const inc=planningIncome(),cf=cashflow(),rate=inc?cf/inc:0;let flow=rate<0?1:Math.min(15,3+rate*30);
+ let d=20;const comp=inc?debtPayment()/inc:0;d-=Math.min(16,comp*35);if(state.debts.some(x=>['Rotativo','Cheque especial'].includes(x.type)))d-=4;d=Math.max(0,d);
+ let res=Math.min(15,15*monthsReserve()/Math.max(1,Number(state.settings.emergencyMonths||6)));
+ let prot=state.profile.dependents>0?4:7;
+ let inv=Math.min(15,(sum(state.investments,'monthly')/(inc||1))*50+(state.investments.length?3:0));
+ let goals=Math.min(10,state.goals.length?4+Math.min(6,state.goals.filter(x=>x.target&&x.months).length*2):0);
+ let hab=Object.values(state.habits).filter(Boolean).length;
+ let total=Math.round(org+flow+d+res+prot+inv+goals+hab);
+ if(cf<0)total=Math.min(total,50);if(state.debts.some(x=>x.type==='Rotativo'))total=Math.min(total,45);if(!reserve()&&state.profile.incomeType==='Variável')total=Math.min(total,65);
+ return Math.max(0,Math.min(100,total));
+}
+function level(s){if(s<=10)return'Sobrevivência';if(s<=20)return'Emergência';if(s<=30)return'Recuperação';if(s<=40)return'Organização';if(s<=50)return'Estabilização';if(s<=60)return'Segurança';if(s<=70)return'Crescimento';if(s<=80)return'Construção de patrimônio';if(s<=90)return'Liberdade financeira';if(s<100)return'Independência';return'Excelência financeira'}
+
+const pages=[['home','Início'],['income','Rendas'],['budget','Orçamento'],['debts','Dívidas'],['goals','Metas'],['investments','Investimentos'],['patrimony','Patrimônio'],['calendar','Calendário'],['simulator','Simulador'],['importer','Importar'],['reports','Relatórios'],['personal','Personal'],['settings','Configurações']];
+function nav(){$('#nav').innerHTML=pages.map(([id,n])=>`<button class="${page===id?'active':''}" data-page="${id}">${n}</button>`).join('')}
+function render(){
+ nav();
+ const titles={home:['Início','Seu painel financeiro inteligente'],income:['Rendas','Fontes fixas, variáveis, extras e da barraca'],budget:['Orçamento','Planejamento e dinheiro livre'],debts:['Dívidas','Quitação inteligente'],goals:['Metas','Objetivos e prioridades'],investments:['Investimentos','Aportes e crescimento'],patrimony:['Patrimônio','Ativos, dívidas e independência'],calendar:['Calendário','Entradas e compromissos'],simulator:['Simulador','Teste decisões antes de agir'],importer:['Importar','Extratos, faturas, CSV e OFX'],reports:['Relatórios','Sua evolução financeira'],personal:['Personal','Sua próxima melhor decisão'],settings:['Configurações','Perfil, integração e dados']};
+ $('#pageTitle').textContent=titles[page][0];$('#pageSubtitle').textContent=titles[page][1];pfRenderHtml($('#content'),views[page]());bind();pfCloud.refresh();
+}
+function card(t,b,span=4){return `<div class="card span-${span}"><div class="muted mini">${t}</div>${b}</div>`}
+function home(){const s=score(),free=cashflow(),m=monthsReserve(),bd=state.businessData||{};return `<div class="grid">${card('Score financeiro',`<div class="hero"><div class="score-ring" style="--score:${s}"><strong>${s}</strong></div><div><h2>${level(s)}</h2><p class="muted">Seu retrato financeiro atual.</p></div></div>`,6)}${card('Renda de planejamento',`<div class="kpi">${money(planningIncome())}</div><p class="muted">Fixa + parcela conservadora das rendas variáveis.</p>`,3)}${card('Livre no mês',`<div class="kpi ${free<0?'bad':'good'}">${money(free)}</div><p class="muted">Após despesas, dívidas, assinaturas e provisões.</p>`,3)}${card('Reserva',`<div class="kpi">${m.toFixed(1)} meses</div><div class="progress"><span style="width:${Math.min(100,m/(state.settings.emergencyMonths||6)*100)}%"></span></div>`,3)}${card('Patrimônio líquido',`<div class="kpi">${money(netWorth())}</div><p class="muted">Ativos e investimentos menos dívidas.</p>`,3)}${card('Pode gastar hoje',`<div class="kpi">${money(Math.max(0,free/30))}</div><p class="muted">Estimativa simples baseada no saldo livre mensal.</p>`,3)}${card('Próxima prioridade',`<div class="kpi" style="font-size:20px">${recommendation().title}</div><p>${recommendation().text}</p><button class="primary" data-page="personal">Ver plano</button>`,3)}${bd.lastSync?card('Faturamento da Barraca',`<div class="kpi">${money(bd.barracaRevenue)}</div><p class="muted">Total vendido no mês antes de funcionários, despesas e estoque.</p>`,4):''}${bd.lastSync?card('Barraca após estoque',`<div class="kpi">${money(bd.adjustedProfit)}</div><p class="muted">Lucro antes do estoque ${money(bd.barracaProfit)} − ${state.settings.businessDiscountMode==='consumo'?'consumo':'compras'} ${money(state.settings.businessDiscountMode==='consumo'?bd.stockConsumption:bd.stockPurchases)}.</p>`,4):''}${bd.lastSync?card('Compras de estoque no mês',`<div class="kpi">${money(bd.stockPurchases)}</div><p class="muted">Entradas de estoque pagas no mês, sem estoque inicial.</p>`,4):''}${bd.lastSync?card('Última integração',`<div class="kpi" style="font-size:18px">${new Date(bd.lastSync).toLocaleString('pt-BR')}</div><button class="ghost" data-action="sync-business">Atualizar agora</button>`,4):''}${card('Visão rápida',quickTable(),12)}</div>`}
+function quickTable(){const bd=state.businessData||{};return `<table><tr><th>Indicador</th><th>Atual</th><th>Leitura</th></tr><tr><td>Renda base fixa</td><td>${money(incomeBase())}</td><td>Fontes fixas</td></tr><tr><td>Renda variável conservadora</td><td>${money(variableAverage())}</td><td>Barraca já ajustada pelo gasto de estoque</td></tr>${bd.lastSync?`<tr><td>Faturamento da Barraca</td><td><strong>${money(bd.barracaRevenue)}</strong></td><td>Total vendido no mês</td></tr><tr><td>Lucro Barraca antes do estoque</td><td>${money(bd.barracaProfit)}</td><td>Controle da Barraca</td></tr><tr><td>(−) Abatimento do estoque</td><td>${money(state.settings.businessDiscountMode==='consumo'?bd.stockConsumption:bd.stockPurchases)}</td><td>Modo: ${state.settings.businessDiscountMode==='consumo'?'consumo da Barraca':'compras do mês'}</td></tr><tr><td>Resultado Barraca após estoque</td><td><strong>${money(bd.adjustedProfit)}</strong></td><td>Valor usado pelo Personal</td></tr>`:''}<tr><td>Recebido neste mês</td><td>${money(receivedIncome())}</td><td>Lançamentos efetivos</td></tr><tr><td>Despesas planejadas</td><td>${money(expenses())}</td><td>${pct(expenses()/(planningIncome()||1)*100)} da renda planejada</td></tr><tr><td>Gastos importados no mês</td><td>${money(actualSpending())}</td><td>Faturas/extratos confirmados</td></tr><tr><td>Dívidas</td><td>${money(debts())}</td><td>${money(debtPayment())}/mês</td></tr><tr><td>Reserva</td><td>${money(reserve())}</td><td>${monthsReserve().toFixed(1)} meses</td></tr></table>`}
+
+function income(){
+ const mix=incomeMix(),rec=receivedIncome(),plan=planningIncome();
+ return `<div class="grid">${card('Renda fixa base',`<div class="kpi">${money(incomeBase())}</div>`,3)}${card('Variável conservadora',`<div class="kpi">${money(variableAverage())}</div>`,3)}${card('Planejamento mensal',`<div class="kpi">${money(plan)}</div><p class="muted">Valor usado pelo orçamento e Score.</p>`,3)}${card('Recebido no mês',`<div class="kpi">${money(rec)}</div><p class="muted">Soma dos lançamentos efetivos.</p>`,3)}${state.businessData?.lastSync?card('Faturamento da Barraca',`<div class="kpi">${money(state.businessData.barracaRevenue)}</div><p class="muted">Receita bruta do negócio. Não entra duas vezes na renda pessoal.</p>`,4):''}
+ <div class="card span-12"><div class="row between"><div><h3 class="section-title">Fontes de renda</h3><p class="muted">Mantenha cada origem separada. Renda eventual não entra automaticamente no orçamento futuro.</p></div><button class="primary" data-action="add-income-source">Nova fonte</button></div>${incomeSourceRows(mix)}</div>
+ <div class="card span-12"><div class="row between"><div><h3 class="section-title">Entradas do mês</h3><p class="muted">Registre o que realmente entrou. Isso permite comparar previsto x realizado.</p></div><button class="primary" data-action="add-income-entry">Registrar entrada</button></div>${incomeEntryRows()}</div>
+ <div class="card span-12"><div class="row between"><div><h3 class="section-title">Barraca + Estoque</h3><p class="muted">O Personal busca o lucro do Controle da Barraca e desconta automaticamente o custo do estoque efetivamente consumido pela Barraca. Compras de estoque ficam visíveis separadamente para análise de caixa.</p></div><button class="ghost" data-action="sync-business">Atualizar agora</button></div>${barracaStatus()}</div>${pfBpHistory()}</div>`
+}
+function incomeSourceRows(mix){if(!mix.length)return'<p class="muted">Nenhuma fonte cadastrada.</p>';return `<table><tr><th>Fonte</th><th>Tipo</th><th>Esperado</th><th>Planejamento</th><th>Participação</th><th></th></tr>${mix.map(s=>`<tr><td><strong>${s.name}</strong><div class="mini muted">${s.origin||''}</div></td><td>${s.type}</td><td>${money(s.expected)}</td><td>${money(s.type==='Extra eventual'?0:(s.conservative||s.expected))}</td><td>${pct(s.share)}</td><td><button class="ghost" data-edit-income="${s.id}">Editar</button> <button class="ghost" data-delete="income:${s.id}">Excluir</button></td></tr>`).join('')}</table>`}
+function incomeEntryRows(){const rows=(state.incomeEntries||[]).filter(x=>x.month===monthKey()).sort((a,b)=>(b.date||'').localeCompare(a.date||''));if(!rows.length)return'<p class="muted">Nenhuma entrada registrada neste mês.</p>';return `<table><tr><th>Data</th><th>Origem</th><th>Valor</th><th>Classificação</th><th></th></tr>${rows.map(x=>`<tr><td>${x.date||''}</td><td><strong>${x.sourceName||'Renda extra'}</strong><div class="mini muted">${x.note||''}</div></td><td>${money(x.value)}</td><td>${x.type||''}</td><td><button class="ghost" data-delete="incomeEntry:${x.id}">Excluir</button></td></tr>`).join('')}</table>`}
+function barracaStatus(){
+ const src=(state.incomeSources||[]).find(s=>s.origin==='Barraca'||(s.name||'').toLowerCase().includes('barraca'));
+ const last=[...(state.incomeEntries||[])].filter(x=>x.barraca).sort((a,b)=>(b.date||'').localeCompare(a.date||''))[0];
+ if(!src&&!state.settings.barracaEnabled)return `<span class="badge">NÃO CONECTADA</span><p>Você pode cadastrar a Barraca como <strong>Negócio</strong> manualmente ou ativar a integração em Configurações.</p>`;
+ const bd=state.businessData||{}; return `<span class="badge">${bd.lastSync?'BARRACA + ESTOQUE ATIVOS':(state.settings.barracaEnabled?'INTEGRAÇÃO ATIVA':'CADASTRADA')}</span><p><strong>Fonte:</strong> ${src?.name||'Barraca'}</p>${bd.lastSync?`<table><tr><td><strong>Faturamento da Barraca</strong></td><td><strong>${money(bd.barracaRevenue)}</strong></td></tr><tr><td>Funcionários</td><td>− ${money(bd.barracaEmployees)}</td></tr><tr><td>Despesas da Barraca</td><td>− ${money(bd.barracaExpenses)}</td></tr><tr><td>Lucro Controle da Barraca</td><td><strong>${money(bd.barracaProfit)}</strong></td></tr><tr><td>Consumo do Estoque</td><td>− ${money(bd.stockConsumption)}</td></tr><tr><td>Abatimento usado</td><td>${state.settings.businessDiscountMode==='consumo'?'Consumo da Barraca':'Compras do mês'}</td></tr><tr><td><strong>Resultado após estoque</strong></td><td><strong>${money(bd.adjustedProfit)}</strong></td></tr><tr><td>Compras de estoque no mês</td><td>${money(bd.stockPurchases)}</td></tr><tr><td>Saídas reembolsáveis</td><td>${money(bd.stockReimbursable)}</td></tr></table><p class="mini muted">Atualizado em ${new Date(bd.lastSync).toLocaleString('pt-BR')}.</p>`:(last?`<p><strong>Última sincronização:</strong> ${last.date||'-'} · lucro líquido ${money(last.businessProfit||last.value||0)} · valor lançado ${money(last.value)}</p>`:'<p class="muted">Ainda não há sincronizações registradas.</p>')}`;
+}
+
+function budget(){const inc=planningIncome(),ess=essential(),liv=sum(state.expenses.filter(x=>x.cat==='Livre')),real=actualSpending();return `<div class="grid">${card('Renda de planejamento',`<div class="kpi">${money(inc)}</div>`,3)}${card('Custo essencial',`<div class="kpi">${money(ess)}</div>`,3)}${card('Gastos importados no mês',`<div class="kpi">${money(real)}</div><p class="muted">Compras, parcelas e encargos confirmados.</p>`,3)}${card('Livre planejado',`<div class="kpi">${money(cashflow())}</div>`,3)}<div class="card span-12"><div class="row between"><h3 class="section-title">Despesas planejadas</h3><button class="primary" data-action="add-expense">Adicionar</button></div>${listRows(state.expenses,'expense')}</div></div>`}
+function debtsView(){return `<div class="grid">${card('Saldo devedor',`<div class="kpi">${money(debts())}</div>`,4)}${card('Parcelas mensais',`<div class="kpi">${money(debtPayment())}</div>`,4)}${card('Comprometimento',`<div class="kpi">${pct(debtPayment()/(planningIncome()||1)*100)}</div>`,4)}<div class="card span-12"><div class="row between"><h3>Dívidas</h3><button class="primary" data-action="add-debt">Adicionar</button></div>${listRows(state.debts,'debt')}</div></div>`}
+function goals(){return `<div class="grid"><div class="card span-12"><div class="row between"><h3>Metas</h3><button class="primary" data-action="add-goal">Nova meta</button></div><div class="list">${state.goals.map(g=>{const p=Math.min(100,(g.current/(g.target||1))*100);return `<div class="list-item"><div class="row between"><strong>${g.name}</strong><span>${pct(p)}</span></div><div class="progress"><span style="width:${p}%"></span></div><div class="row between mini muted"><span>${money(g.current)} de ${money(g.target)}</span><span>${g.months||'-'} meses</span></div></div>`}).join('')||'<p class="muted">Nenhuma meta cadastrada.</p>'}</div></div></div>`}
+function investments(){return `<div class="grid">${card('Investimentos',`<div class="kpi">${money(sum(state.investments,'value'))}</div>`,4)}${card('Aportes mensais',`<div class="kpi">${money(sum(state.investments,'monthly'))}</div>`,4)}${card('Taxa de aporte',`<div class="kpi">${pct(sum(state.investments,'monthly')/(planningIncome()||1)*100)}</div>`,4)}<div class="card span-12"><div class="row between"><h3>Carteira</h3><button class="primary" data-action="add-investment">Adicionar</button></div>${listRows(state.investments,'investment')}</div></div>`}
+function patrimony(){const n=netWorth(),passive=sum(state.investments,'income'),cover=passive/(expenses()||1)*100;return `<div class="grid">${card('Ativos + investimentos',`<div class="kpi">${money(assets())}</div>`,4)}${card('Dívidas',`<div class="kpi">${money(debts())}</div>`,4)}${card('Patrimônio líquido',`<div class="kpi">${money(n)}</div>`,4)}${card('Renda dos ativos',`<div class="kpi">${money(passive)}/mês</div>`,6)}${card('Independência financeira',`<div class="kpi">${pct(cover)}</div><p class="muted">Percentual das despesas cobertas por renda dos ativos.</p>`,6)}<div class="card span-12"><div class="row between"><h3>Ativos</h3><button class="primary" data-action="add-asset">Adicionar</button></div>${listRows(state.assets,'asset')}</div></div>`}
+function calendar(){const subs=sum(state.subscriptions,'value'),prov=sum(state.provisions,'monthly');return `<div class="grid">${card('Assinaturas/mês',`<div class="kpi">${money(subs)}</div>`,4)}${card('Provisões/mês',`<div class="kpi">${money(prov)}</div>`,4)}${card('Saldo projetado',`<div class="kpi">${money(cashflow())}</div>`,4)}<div class="card span-6"><div class="row between"><h3>Assinaturas</h3><button class="primary" data-action="add-subscription">Adicionar</button></div>${listRows(state.subscriptions,'subscription')}</div><div class="card span-6"><div class="row between"><h3>Provisões</h3><button class="primary" data-action="add-provision">Adicionar</button></div>${listRows(state.provisions,'provision')}</div></div>`}
+function simulator(){return `<div class="grid"><div class="card span-6"><h3>Posso comprar?</h3><div class="form-grid"><label>Valor<input id="simBuy" type="number" value="1000"></label><label>Parcelas<input id="simInstallments" type="number" value="1"></label><label>Entrada<input id="simDown" type="number" value="0"></label></div><button class="primary" data-action="simulate-buy">Simular compra</button><p id="simBuyResult" class="muted"></p></div><div class="card span-6"><h3>Recebi dinheiro extra</h3><label>Valor<input id="simExtra" type="number" value="1000"></label><p class="muted">O Personal distribuirá por prioridades.</p><button class="primary" data-action="simulate-extra">Simular</button><p id="simExtraResult" class="muted"></p></div></div>`}
+function importer(){
+ const hist=[...(state.importHistory||[])].sort((a,b)=>(b.at||'').localeCompare(a.at||''));
+ const tx=[...(state.transactions||[])].sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+ const cats=categoryTotals();
+ const last=hist[0];
+ return `<div class="grid">
+ <div class="card span-8"><h3>Importar documento bancário</h3><p class="muted">Aceita CSV, OFX, PDF Banco do Brasil/Ourocard e Bilhete de Pagamento da Marinha (PAPEM). O leitor PDF é executado em área isolada e precisa de internet para carregar a biblioteca. Confira os lançamentos antes de gravar.</p><label class="file-drop"><strong>Escolher arquivo</strong><span>PDF, CSV ou OFX</span><input id="bankImportFile" type="file" accept="application/pdf,.pdf,text/csv,.csv,application/x-ofx,.ofx" hidden></label><div id="importStatus" class="muted" style="margin-top:12px"></div></div>
+ ${card('Gastos no mês civil',`<div class="kpi">${money(actualSpending())}</div><p class="muted">Pela data de cada compra.</p>`,4)}
+ <div class="card span-12"><div class="row between"><div><h3>Resumo por categoria — ${monthKey()}</h3><p class="muted">Pagamentos da fatura não entram como nova despesa.</p></div>${last?`<button class="ghost danger" data-action="undo-last-import">Desfazer última importação</button>`:''}</div>${cats.length?`<div class="cat-summary">${cats.map(([c,v])=>`<div class="cat-chip"><span>${c}</span><strong>${money(v)}</strong></div>`).join('')}</div>`:'<p class="muted">Sem gastos importados neste mês.</p>'}</div>
+ <div class="card span-12"><div class="row between"><div><h3>Últimas importações</h3><p class="muted">Use “Ver fatura” para analisar exatamente o que veio de um arquivo.</p></div></div>${hist.length?`<table><tr><th>Data</th><th>Arquivo</th><th>Tipo</th><th>Lançamentos</th><th>Ignorados</th><th></th></tr>${hist.slice(0,12).map(x=>`<tr><td>${(x.at||'').slice(0,10)}</td><td>${x.file||''}</td><td>${x.format||''}</td><td>${x.imported||0}</td><td>${x.duplicates||0}</td><td><button class="ghost" data-view-file="${encodeURIComponent(x.file||'')}">Ver fatura</button></td></tr>`).join('')}</table>`:'<p class="muted">Nenhum documento importado ainda.</p>'}</div>
+ <div class="card span-12"><div class="row between"><div><h3>Movimentações importadas</h3><p class="muted">Clique em Editar para corrigir categoria. O Personal aprende a correção para próximas importações.</p></div><div class="row"><select id="txCatFilter"><option value="">Todas as categorias</option>${TX_CATEGORIES.map(c=>`<option>${c}</option>`).join('')}</select><select id="txKindFilter"><option value="">Todos os tipos</option>${['purchase','installment','fee','payment','credit'].map(k=>`<option value="${k}">${txKindLabel(k)}</option>`).join('')}</select></div></div><div id="txTableWrap">${renderTxTable(tx)}</div></div>
+ <div class="card span-12"><h3>Regras aprendidas</h3><p class="muted">${(state.categoryRules||[]).length} estabelecimento(s) aprendido(s). As regras são salvas apenas neste navegador e vão no backup JSON.</p>${(state.categoryRules||[]).length?`<table><tr><th>Estabelecimento</th><th>Categoria</th><th>Exemplo</th><th></th></tr>${state.categoryRules.slice(-20).reverse().map(r=>`<tr><td>${r.key}</td><td>${r.category}</td><td class="muted">${r.example||''}</td><td><button class="ghost" data-delete-rule="${r.id}">Excluir regra</button></td></tr>`).join('')}</table>`:''}</div>
+ </div>`
+}
+function renderTxTable(arr){return arr.length?`<table><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Tipo</th><th>Valor</th><th></th></tr>${arr.slice(0,260).map(x=>`<tr><td>${x.date||''}</td><td><strong>${x.description||''}</strong><div class="mini muted">${x.source||''}</div></td><td>${x.category||'Outros'}</td><td>${txKindLabel(x.kind)}</td><td>${money(x.value)}</td><td><button class="ghost" data-edit-tx="${x.id}">Editar</button></td></tr>`).join('')}</table>`:'<p class="muted">Nenhuma movimentação encontrada.</p>'}
+function editTransaction(id){const tx=state.transactions.find(x=>String(x.id)===String(id));if(!tx)return;form('Editar movimentação',[{id:'description',label:'Descrição',value:tx.description||'',full:true},{id:'category',label:'Categoria',type:'select',value:tx.category||'Outros',options:TX_CATEGORIES},{id:'count',label:'Contar como despesa?',type:'select',value:String(tx.countAsExpense!==false),options:[{value:'true',label:'Sim'},{value:'false',label:'Não'}]}],d=>{tx.description=d.description;tx.category=d.category;tx.countAsExpense=d.count==='true';learnCategory(tx.description,tx.category)})}
+function showImportedFile(file){const arr=importByFile(file).sort((a,b)=>(b.date||'').localeCompare(a.date||''));const spend=arr.filter(x=>x.countAsExpense!==false).reduce((a,x)=>a+Number(x.value||0),0);const cats={};arr.filter(x=>x.countAsExpense!==false).forEach(x=>cats[x.category||'Outros']=(cats[x.category||'Outros']||0)+Number(x.value||0));openModal(`<div class="row between"><div><h3>${file}</h3><p class="muted">Visão da fatura/arquivo importado, independente do mês civil.</p></div><button class="ghost" data-action="close">Fechar</button></div><div class="grid"><div class="card span-4"><div class="muted mini">Lançamentos</div><div class="kpi">${arr.length}</div></div><div class="card span-4"><div class="muted mini">Gastos da fatura</div><div class="kpi">${money(spend)}</div></div><div class="card span-4"><div class="muted mini">Categorias</div><div class="kpi">${Object.keys(cats).length}</div></div></div><div class="cat-summary">${Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<div class="cat-chip"><span>${c}</span><strong>${money(v)}</strong></div>`).join('')}</div><div class="import-preview">${renderTxTable(arr)}</div>`);bindModalTxEdits()}
+function bindModalTxEdits(){document.querySelectorAll('#modal [data-edit-tx]').forEach(b=>b.onclick=()=>{closeModal();editTransaction(b.dataset.editTx)})}
+
+function isoFromDMY(value,fallbackYear=new Date().getFullYear()){
+ const raw=String(value??'').trim();
+ let y,m,d;
+ let match=raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+ if(match){[,y,m,d]=match;}
+ else{
+  match=raw.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?$/);
+  if(!match)return '';
+  [,d,m,y]=match;y=y||String(fallbackYear);
+  if(y.length===2)y='20'+y;
+ }
+ y=Number(y);m=Number(m);d=Number(d);
+ if(!Number.isInteger(y)||y<1900||y>2199||m<1||m>12||d<1||d>31)return '';
+ const check=new Date(Date.UTC(y,m-1,d));
+ if(check.getUTCFullYear()!==y||check.getUTCMonth()!==m-1||check.getUTCDate()!==d)return '';
+ return String(y).padStart(4,'0')+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+}
+function parseMoneyBR(value){
+ let raw=String(value??'').trim().replace(/R\$/gi,'').replace(/\s/g,'').replace(/\u2212/g,'-');
+ if(/^\(.*\)$/.test(raw))raw='-'+raw.slice(1,-1);
+ if(/^[+-]?(?:\d+|\d{1,3}(?:\.\d{3})+),\d{1,2}$/.test(raw))raw=raw.replace(/\./g,'').replace(',','.');
+ else if(/^[+-]?\d{1,3}(?:\.\d{3})+$/.test(raw))raw=raw.replace(/\./g,'');
+ else if(!/^[+-]?\d+(?:\.\d{1,2})?$/.test(raw))return NaN;
+ const number=Number(raw);return Number.isFinite(number)?number:NaN;
+}
+function normalizeDesc(s){return String(s||'').replace(/\s+/g,' ').trim()}
+function categoryFor(desc,current=''){const d=(desc||'').toUpperCase();if(current)return current; if(/RESTAUR|FOOD|PASTEL|BAR |LANCH|TRAILER/.test(d))return'Alimentação';if(/SUPERMAR|ATACAD|MERCEARIA|ASSAI/.test(d))return'Supermercado';if(/DROG|FARM|TOTALPASS|ACADEM/.test(d))return'Saúde';if(/POSTO |ESTACION|PARKING|99\*/.test(d))return'Transporte';if(/SHOPEE|SHEIN|OUTLET|VEST|MODA/.test(d))return'Compras';if(/ADOBE|GOOGLE ONE|CHATGPT|VIVO|CLUBE LIVELO/.test(d))return'Assinaturas/Serviços';if(/CINEMA|CLASH ROYALE|ZE DELIVERY/.test(d))return'Lazer';return'Outros'}
+const TX_CATEGORIES=['Alimentação','Supermercado','Saúde','Transporte','Moradia','Educação','Compras','Assinaturas/Serviços','Lazer','Barraca/Negócio','Outros'];
+function merchantKey(desc=''){return normalizeDesc(desc).toUpperCase().replace(/\b(PARC\s*\d{1,2}\/\d{1,2}|BR|RIO DE JANEIR[OA]?|SAO PAULO|OSASCO|FRANCA|CURITIBA|MARICA)\b/g,' ').replace(/\d+/g,' ').replace(/[^A-ZÀ-Ü* ]/g,' ').replace(/\s+/g,' ').trim().slice(0,42)}
+function learnedCategory(desc){const key=merchantKey(desc);if(!key)return'';const rule=(state.categoryRules||[]).find(r=>key.includes(r.key)||r.key.includes(key));return rule?.category||''}
+function learnCategory(desc,category){const key=merchantKey(desc);if(!key||!category)return;const ex=(state.categoryRules||[]).find(r=>r.key===key);if(ex){ex.category=category;ex.updatedAt=new Date().toISOString()}else state.categoryRules.push({id:uid(),key,category,example:desc,updatedAt:new Date().toISOString()})}
+function txKindLabel(k){return ({purchase:'Compra',installment:'Parcela',fee:'Encargo/tarifa',payment:'Pagamento',credit:'Crédito/estorno',summary:'Resumo'})[k]||k||''}
+function categoryTotals(month=monthKey()){const m={};(state.transactions||[]).filter(x=>x.month===month&&x.countAsExpense!==false).forEach(x=>m[x.category||'Outros']=(m[x.category||'Outros']||0)+Number(x.value||0));return Object.entries(m).sort((a,b)=>b[1]-a[1])}
+function importByFile(file){return (state.transactions||[]).filter(x=>x.file===file)}
+function classifyTx(desc,val){const d=(desc||'').toUpperCase();if(/PGTO|PAGAMENTO|PAG\. |CASH AG|QR CODE PIX/.test(d))return{kind:'payment',countAsExpense:false};if(/AJUSTE A CREDITO|CR[ÉE]DITO|ESTORNO|DEVOLU/.test(d))return{kind:'credit',countAsExpense:false};if(/SALDO FATURA ANTERIOR|SUBTOTAL|TOTAL DA FATURA/.test(d))return{kind:'summary',countAsExpense:false};if(/IOF|ENCARGOS|ANUIDADE|JUROS|TARIFA/.test(d))return{kind:'fee',countAsExpense:true};if(/PARC\s*\d{1,2}\/\d{1,2}/.test(d))return{kind:'installment',countAsExpense:true};return{kind:'purchase',countAsExpense:val!==0}}
+function txSig(x){return [x.source||'',x.date||'',normalizeDesc(x.description).toUpperCase(),Number(x.value||0).toFixed(2),x.kind||''].join('|')}
+function parseDelimited(text,sep){const rows=text.split(/\r?\n/).filter(Boolean).map(l=>l.split(sep).map(x=>x.replace(/^"|"$/g,'').trim()));if(!rows.length)return[];const head=rows[0].map(x=>x.toLowerCase());const di=head.findIndex(x=>/data|date/.test(x)),de=head.findIndex(x=>/descr|hist|memo|lan[cç]amento/.test(x)),vi=head.findIndex(x=>/valor|amount/.test(x));if(di<0||vi<0)return[];return rows.slice(1).map(r=>{const date=isoFromDMY(r[di]);const desc=r[de>=0?de:1]||'Lançamento';const value=parseMoneyBR(r[vi]);const c=classifyTx(desc,value);return{date,month:(date||'').slice(0,7),description:desc,value:Math.abs(value),category:categoryFor(desc),source:'CSV',...c}}).filter(x=>x.date&&x.value)}
+function parseOFX(text){const out=[];const blocks=text.match(/<STMTTRN>[\s\S]*?(?=<STMTTRN>|<\/BANKTRANLIST>|$)/gi)||[];for(const b of blocks){const g=t=>((b.match(new RegExp(`<${t}>([^<\\r\\n]+)`,'i'))||[])[1]||'').trim();const raw=g('DTPOSTED'),date=raw?`${raw.slice(0,4)}-${raw.slice(4,6)}-${raw.slice(6,8)}`:'';const value=Number(g('TRNAMT').replace(',','.'))||0,desc=normalizeDesc(`${g('NAME')} ${g('MEMO')}`)||'Lançamento';const c=classifyTx(desc,value);out.push({date,month:date.slice(0,7),description:desc,value:Math.abs(value),category:categoryFor(desc),source:'OFX',...c})}return out.filter(x=>x.date&&x.value)}
+async function extractPdfLines(file){
+ if(file.size>20*1024*1024)throw Error('PDF maior que 20 MB. Divida o arquivo ou use CSV/OFX.');
+ const buffer=await file.arrayBuffer();
+ return new Promise((resolve,reject)=>{
+  const frame=document.createElement('iframe'),id=crypto.randomUUID();
+  frame.setAttribute('sandbox','allow-scripts');frame.referrerPolicy='no-referrer';frame.hidden=true;
+  let sent=false,finished=false,timer;
+  const finish=(err,lines)=>{if(finished)return;finished=true;clearTimeout(timer);window.removeEventListener('message',onMessage);frame.remove();if(err)reject(err);else resolve(lines);};
+  function onMessage(e){
+   if(e.source!==frame.contentWindow||e.origin!=='null')return;
+   if(e.data?.type==='pf-pdf-ready'&&!sent){sent=true;try{frame.contentWindow.postMessage({type:'pf-pdf-extract',id,buffer},'*',[buffer]);}catch(err){finish(err);}return}
+   if(e.data?.type!=='pf-pdf-result'||e.data.id!==id||!sent)return;
+   if(e.data.error){finish(Error(String(e.data.error).slice(0,500)));return}
+   const lines=e.data.lines;
+   if(!Array.isArray(lines)||lines.length>50000||lines.some(x=>typeof x!=='string')||lines.reduce((n,x)=>n+x.length,0)>2000000){finish(Error('Resposta inválida do leitor PDF.'));return}
+   finish(null,lines);
+  }
+  window.addEventListener('message',onMessage);
+  timer=setTimeout(()=>finish(Error('O leitor PDF não respondeu. Confira a internet ou tente CSV/OFX.')),90000);
+  frame.src='/real/pdf-reader.html';document.body.appendChild(frame);
+ });
+}
+function parseBBPdf(lines){const text=lines.join('\n'),year=((text.match(/\b20\d{2}\b/)||[])[0]||new Date().getFullYear());const out=[];let cat='';const cats=['Lazer','Restaurantes','Saúde','Serviços','Supermercados','Vestuário','Outros lançamentos','Compras parceladas'];for(const raw of lines){const line=normalizeDesc(raw);if(cats.some(c=>line.toLowerCase()===c.toLowerCase())){cat=line;continue}let m=line.match(/^(\d{2}\/\d{2}(?:\/(?:\d{4}|\d{2}))?)\s+(.+?)\s+(?:BR\s+)?R?\$?\s*(-?[\d.]+,\d{2})$/i);if(!m)m=line.match(/^(\d{2}\/\d{2})\s+(.+?)\s+(-?[\d.]+,\d{2})$/);if(!m)continue;const date=isoFromDMY(m[1],year),desc=normalizeDesc(m[2]),rawVal=parseMoneyBR(m[3]);if(!date||!Number.isFinite(rawVal))continue;let c=classifyTx(desc,rawVal);if(rawVal<0&&c.kind==='purchase')c={kind:'credit',countAsExpense:false};if(c.kind==='summary')continue;out.push({date,month:date.slice(0,7),description:desc,value:Math.abs(rawVal),category:categoryFor(desc,cat==='Compras parceladas'?'':cat),source:'Banco do Brasil / Ourocard',...c})}const totalM=text.match(/(?:Total da Fatura|Total)\s*(?:-?\s*R\$)?\s*([\d.]+,\d{2})/i);return{transactions:out,meta:{bank:'Banco do Brasil',statementTotal:totalM?(parseMoneyBR(totalM[1])||0):0}}}
+
+function pfBpText(v){return String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim()}
+function pfBpEscape(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function pfBpCategory(label){
+ const x=pfBpText(label);
+ if(/^(SOLDO|AD MILITAR|AD COMP DISP|AD HABILIT)$/.test(x))return 'Remuneração habitual';
+ if(/NATAL|13 SAL|ADIAN 13|RENDA 13/.test(x))return 'Décimo terceiro';
+ if(/EMP|CONSIGN/.test(x))return 'Consignado';
+ if(/FUSMA/.test(x))return 'Saúde';
+ if(/PENSAO MILIT|IMP RENDA/.test(x))return 'Desconto obrigatório';
+ if(/PENSAO ALIME/.test(x))return 'Pensão alimentícia';
+ if(/AUX TRAN|ASS PRE-ESC/.test(x))return 'Auxílio / ajuste';
+ return 'Outras rubricas — conferir';
+}
+function pfIsBP(lines){const t=pfBpText(lines.join(' '));return t.includes('BILHETE DE PAGAMENTO')&&(t.includes('MARINHA DO BRASIL')||t.includes('PAPEM'))}
+function pfParseBP(lines){
+ const flat=pfBpText(lines.join(' ')),months=['JANEIRO','FEVEREIRO','MARCO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
+ const m=flat.match(/MES DE PAGAMENTO\s*[-:]\s*([A-Z]+)\s*\/\s*(20\d{2})/);
+ if(!m||!months.includes(m[1]))throw Error('Competência do Bilhete de Pagamento não reconhecida.');
+ const month=m[2]+'-'+String(months.indexOf(m[1])+1).padStart(2,'0');
+ let table=false,ended=false;const rows=[];
+ for(const raw of lines){
+  const line=pfBpText(raw).replace(/[–—−]/g,'-');
+  if(/DESCRICAO.*PAGAMENTOS.*DESCONTOS/.test(line)){table=true;continue}
+  if(!table)continue;
+  if(/TOTAIS EM R\$|TOTAL PAGAMENTO/.test(line)){ended=true;break}
+  const r=line.match(/^(.+?)\s+(-|[\d.]+,\d{2})\s+(-|[\d.]+,\d{2})(?:\s+(.*))?$/);
+  if(!r)continue;
+  const label=r[1].trim(),pay=r[2]==='-'?0:Math.round(parseMoneyBR(r[2])*100),ded=r[3]==='-'?0:Math.round(parseMoneyBR(r[3])*100);
+  if(!Number.isSafeInteger(pay)||!Number.isSafeInteger(ded)||pay<0||ded<0||(!pay&&!ded)||label.length>70)throw Error('Rubrica não reconhecida. Confira o PDF.');
+  const params=(r[4]||'').trim().split(/\s+/).filter(Boolean);
+  const end=params.find(x=>/^(0[1-9]|1[0-2])\/20\d{2}$/.test(x))||'';
+  rows.push({label,pay,ded,category:pfBpCategory(label),end,params:params.filter(x=>/^(?:[A-Z]{1,4}|\d{1,3}|-)$/.test(x)).slice(0,4)});
+ }
+ if(!ended||!rows.length||rows.length>200)throw Error('Tabela do BP não reconhecida integralmente.');
+ const total=flat.match(/TOTAL PAGAMENTO\s+TOTAL DESCONTO\s+TOTAL LIQUIDO\s+R\$\s*([\d.]+,\d{2})\s+R\$\s*([\d.]+,\d{2})\s+R\$\s*([\d.]+,\d{2})/);
+ if(!total)throw Error('Totais oficiais do BP não encontrados. Nenhum lançamento foi salvo.');
+ const [gross,deductions,net]=total.slice(1).map(x=>Math.round(parseMoneyBR(x)*100));
+ if(![gross,deductions,net].every(Number.isSafeInteger)||rows.reduce((n,r)=>n+r.pay,0)!==gross||rows.reduce((n,r)=>n+r.ded,0)!==deductions||gross-deductions!==net)throw Error('Rubricas não conferem com os totais oficiais. Importação bloqueada.');
+ return {month,gross,deductions,net,rows,status:flat.includes('ESTADO: EM PAGAMENTO')?'EM PAGAMENTO':'Conferir situação'};
+}
+function pfBpHistory(){const arr=Array.isArray(state.payrollRecords)?state.payrollRecords:[];return '<div class="card span-12"><h3>Bilhetes de Pagamento — Marinha</h3><p class="muted">Histórico de rubricas e consignados. Descontos já abatidos do líquido não são lançados automaticamente como despesas ou dívidas.</p><button class="ghost" data-action="bp-import">Importar contracheque</button>'+ (arr.length?'<table><tr><th>Competência</th><th>Bruto</th><th>Descontos</th><th>Líquido</th><th></th></tr>'+arr.slice().sort((a,b)=>b.month.localeCompare(a.month)).map((b,i)=>'<tr><td>'+pfBpEscape(b.month)+'</td><td>'+money(b.gross/100)+'</td><td>'+money(b.deductions/100)+'</td><td>'+money(b.net/100)+'</td><td><button class="ghost" data-action="bp-show:'+pfBpEscape(b.month)+'">Ver rubricas</button></td></tr>').join('')+'</table>':'<p class="muted">Nenhum BP importado.</p>')+'</div>'}
+function pfBpDetails(b){return '<h3>Bilhete de Pagamento — '+pfBpEscape(b.month)+'</h3><p>Bruto: <strong>'+money(b.gross/100)+'</strong> | Descontos: <strong>'+money(b.deductions/100)+'</strong> | Líquido: <strong>'+money(b.net/100)+'</strong></p><p class="muted">Situação no documento: '+pfBpEscape(b.status)+' — não comprova crédito em conta. Totais reconciliados.</p><div class="import-preview"><table><tr><th>Rubrica</th><th>Categoria</th><th>Pagamento</th><th>Desconto</th><th>P1 / P2 / N / D</th><th>Término</th></tr>'+b.rows.map(r=>'<tr><td>'+pfBpEscape(r.label)+'</td><td>'+pfBpEscape(r.category)+'</td><td>'+money(r.pay/100)+'</td><td>'+money(r.ded/100)+'</td><td>'+pfBpEscape((r.params||[]).join(' / '))+'</td><td>'+pfBpEscape(r.end||'—')+'</td></tr>').join('')+'</table></div>'}
+function pfBpSuggestedDate(month){
+ if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month))throw Error('Competência inválida.');
+ const [y,m]=month.split('-').map(Number);
+ return String(y+(m===12?1:0))+'-'+String(m===12?1:m+1).padStart(2,'0')+'-02';
+}
+function pfBpDefaultSource(data,b,date){
+ const active=data.incomeSources.filter(x=>x.active!==false);
+ const exact=active.filter(x=>pfBpText(x.name)==='MARINHA');
+ const candidates=exact.length?exact:active.filter(x=>/\bMARINHA\b/.test(pfBpText(x.name))||pfBpText(x.origin)==='MARINHA');
+ if(candidates.length!==1)return 'history';
+ const id=String(candidates[0].id);
+ if(data.incomeEntries.some(x=>x.month===date.slice(0,7)&&(String(x.sourceId)===id||Math.round(Number(x.value)*100)===b.net)))return 'history';
+ return id;
+}
+function pfBpLocalToday(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function pfBpApply(previous,b,choice,date){
+ const next=clone(previous),history=next.payrollRecords||(next.payrollRecords=[]);
+ if(history.some(x=>x.month===b.month))throw Error('Já existe BP dessa competência. Nenhum registro foi duplicado.');
+ if(choice!=='history'){
+  if(!isoFromDMY(date)||date>pfBpLocalToday())throw Error('Informe uma data efetiva de crédito válida, não futura. Se ainda não recebeu, selecione Apenas histórico.');
+  const src=next.incomeSources.find(x=>String(x.id)===choice&&x.active!==false);
+  if(!src)throw Error('Selecione uma fonte de renda existente.');
+  const month=date.slice(0,7);
+  if(next.incomeEntries.some(x=>x.month===month&&(String(x.sourceId)===choice||Math.round(Number(x.value)*100)===b.net)))throw Error('Já existe uma entrada para essa fonte ou valor no mês do recebimento. Importe somente o histórico para evitar duplicidade.');
+  next.incomeEntries.push({id:crypto.randomUUID(),sourceId:src.id,sourceName:src.name,type:src.type,value:b.net/100,date,month,note:'BP Marinha — competência '+b.month,payrollMonth:b.month});
+ }
+ history.push(clone(b));
+ return next;
+}
+function pfReviewBP(b){
+ if((state.payrollRecords||[]).some(x=>x.month===b.month)){alert('Já existe BP dessa competência. Veja o histórico em Rendas.');return}
+ const before=JSON.stringify(state),suggested=pfBpSuggestedDate(b.month),defaultSource=pfBpDefaultSource(state,b,suggested);
+ openModal('<div class="row between"><h3>Revisar contracheque</h3><button class="ghost" id="bpClose">Fechar</button></div>'+pfBpDetails(b)+'<p class="muted">Décimo terceiro e demais ajustes não alteram a renda mensal planejada. Os consignados ficam identificados por rubrica e término; não criamos dívidas automaticamente para evitar dupla contagem.</p><div class="form-grid"><label class="full">Destino do líquido<select id="bpSource"><option value="history">Apenas histórico — não registrar recebimento</option>'+state.incomeSources.filter(x=>x.active!==false).map(x=>'<option value="'+pfBpEscape(x.id)+'">Registrar recebimento em '+pfBpEscape(x.name)+'</option>').join('')+'</select></label><label>Data efetiva do crédito (sugerida: dia 2 do mês seguinte)<input type="date" id="bpDate"></label><p class="muted">Confira a data sugerida. Se o dinheiro ainda não entrou na conta ou já foi registrado, escolha Apenas histórico.</p></div><button class="primary" id="bpConfirm">Confirmar importação do BP</button>');
+ $('#bpClose').onclick=closeModal;
+ $('#bpDate').value=suggested;
+ $('#bpSource').value=suggested>pfBpLocalToday()?'history':defaultSource;
+ $('#bpConfirm').onclick=()=>{try{if(JSON.stringify(state)!==before)throw Error('Dados alterados durante a revisão. Abra novamente o BP.');const choice=$('#bpSource').value,date=$('#bpDate').value;if(choice!=='history'&&!confirm('Confirma que o valor líquido já foi creditado na conta na data informada e ainda não está registrado?'))return;const next=pfBpApply(state,b,choice,date);pfBeforeReplace(before);pfWriteLocal(next);state=next;closeModal();page='income';render();pfCloud.changed();toast('BP importado e conferido.');}catch(e){alert('Importação bloqueada: '+e.message)}};
+}
+
+async function parseBankFile(file){const name=file.name.toLowerCase();if(name.endsWith('.ofx'))return{format:'OFX',transactions:parseOFX(await file.text()),meta:{}};if(name.endsWith('.csv')){const txt=await file.text(),sep=(txt.split(/\r?\n/)[0].match(/;/g)||[]).length>(txt.split(/\r?\n/)[0].match(/,/g)||[]).length?';':',';return{format:'CSV',transactions:parseDelimited(txt,sep),meta:{}}}if(name.endsWith('.pdf')){const lines=await extractPdfLines(file);if(pfIsBP(lines))return {format:'BP Marinha',payroll:pfParseBP(lines)};const quality=lines.join(' ').replace(/[^A-Za-zÀ-ÿ0-9]/g,'').length/(Math.max(1,lines.join(' ').length));if(quality<.25)throw new Error('O PDF possui uma camada de texto pouco legível para importação automática. Tente exportar a mesma movimentação em CSV/OFX, ou use outro modelo de PDF do banco.');const r=parseBBPdf(lines);return{format:'PDF Banco do Brasil/Ourocard',...r}}throw new Error('Formato não suportado.')}
+function reviewImport(parsed,file){const all=parsed.transactions||[],existing=new Set((state.transactions||[]).map(txSig));const fresh=all.filter(x=>!existing.has(txSig(x))),dups=all.length-fresh.length;const spend=fresh.filter(x=>x.countAsExpense!==false).reduce((a,x)=>a+x.value,0);openModal(`<div class="row between"><h3>Revisar importação</h3><button class="ghost" data-action="close">Fechar</button></div><p><strong>${file.name}</strong></p><div class="grid"><div class="card span-4"><div class="muted mini">Encontrados</div><div class="kpi">${all.length}</div></div><div class="card span-4"><div class="muted mini">Novos</div><div class="kpi">${fresh.length}</div></div><div class="card span-4"><div class="muted mini">Gastos novos</div><div class="kpi">${money(spend)}</div></div></div><p class="muted">${dups} lançamento(s) já existente(s) serão ignorados. Pagamentos de fatura não são contados como nova despesa.</p><div class="import-preview"><table><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Tipo</th><th>Valor</th></tr>${fresh.map((x,i)=>`<tr><td>${x.date}</td><td>${x.description}</td><td><select class="imp-cat" data-i="${i}">${TX_CATEGORIES.map(c=>`<option ${c===x.category?'selected':''}>${c}</option>`).join('')}</select></td><td>${x.kind}</td><td>${money(x.value)}</td></tr>`).join('')}</table></div><button class="primary" id="confirmBankImport">Confirmar importação</button>`);$('#confirmBankImport').onclick=()=>{document.querySelectorAll('.imp-cat').forEach(sel=>{if(fresh[+sel.dataset.i]){fresh[+sel.dataset.i].category=sel.value;learnCategory(fresh[+sel.dataset.i].description,sel.value)}});const batchId=uid();fresh.forEach(x=>{x.id=uid();x.importedAt=new Date().toISOString();x.file=file.name;x.importBatchId=batchId});state.transactions.push(...fresh);state.importHistory.push({id:batchId,at:new Date().toISOString(),file:file.name,format:parsed.format,imported:fresh.length,duplicates:dups});closeModal();save();toast(`${fresh.length} lançamentos importados`);page='importer';render()}}
+async function handleBankImport(file){const st=$('#importStatus');try{if(st)st.textContent='Lendo e analisando o arquivo...';const parsed=await parseBankFile(file);if(parsed.payroll){if(st)st.textContent='BP reconhecido. Revise as rubricas.';return pfReviewBP(parsed.payroll)}if(parsed.transactions.length>2000)throw Error('Mais de 2.000 lançamentos. Divida o arquivo para revisar todos os registros.');if(!parsed.transactions.length)throw new Error('Nenhum lançamento foi reconhecido. Para este documento, tente CSV/OFX ou outro PDF do banco.');if(st)st.textContent='Arquivo lido. Revise antes de confirmar.';reviewImport(parsed,file)}catch(e){if(st)st.textContent='';alert(`Não foi possível importar.\n\n${e.message}`)}}
+
+function reports(){return `<div class="grid">${card('Score',`<div class="kpi">${score()}/100</div>`,3)}${card('Taxa de sobra',`<div class="kpi">${pct(cashflow()/(planningIncome()||1)*100)}</div>`,3)}${card('Reserva',`<div class="kpi">${monthsReserve().toFixed(1)} meses</div>`,3)}${card('Patrimônio',`<div class="kpi">${money(netWorth())}</div>`,3)}${card('Recebido no mês',`<div class="kpi">${money(receivedIncome())}</div><p class="muted">Entradas efetivamente registradas.</p>`,4)}${card('Renda de planejamento',`<div class="kpi">${money(planningIncome())}</div><p class="muted">Valor conservador usado nas decisões.</p>`,4)}${card('Fontes ativas',`<div class="kpi">${activeSources().length}</div><p class="muted">Fixas, variáveis, negócio e outras.</p>`,4)}${card('Gastos importados',`<div class="kpi">${money(actualSpending())}</div><p class="muted">Movimentações confirmadas neste mês.</p>`,4)}${state.businessData?.lastSync?card('Faturamento da Barraca',`<div class="kpi">${money(state.businessData.barracaRevenue)}</div><p class="muted">Receita bruta do negócio no mês.</p>`,4):''}${state.businessData?.lastSync?card('Barraca após estoque',`<div class="kpi">${money(state.businessData.adjustedProfit)}</div><p class="muted">${money(state.businessData.barracaProfit)} − ${money(state.settings.businessDiscountMode==='consumo'?state.businessData.stockConsumption:state.businessData.stockPurchases)} de estoque (${state.settings.businessDiscountMode==='consumo'?'consumo':'compras'}).</p>`,4):''}${state.businessData?.lastSync?card('Compras do estoque',`<div class="kpi">${money(state.businessData.stockPurchases)}</div><p class="muted">Saída de caixa do negócio no mês.</p>`,4):''}<div class="card span-12"><h3>Resumo executivo</h3><p>${recommendation().text}</p><p class="muted">Use Exportar dados para manter um backup JSON do seu histórico local.</p></div></div>`}
+function recommendation(){if(cashflow()<0)return{title:'Sair do déficit',text:`Seu orçamento está negativo em ${money(Math.abs(cashflow()))}. Priorize reduzir despesas ajustáveis e evitar novas parcelas.`};if(state.debts.some(x=>['Rotativo','Cheque especial'].includes(x.type)))return{title:'Eliminar dívida crítica',text:'Há dívida de custo alto. Preserve uma reserva mínima e direcione a maior parte da sobra para essa dívida.'};if(monthsReserve()<(state.settings.emergencyMonths||6))return{title:'Fortalecer a reserva',text:`Sua reserva cobre ${monthsReserve().toFixed(1)} meses. A meta atual é ${state.settings.emergencyMonths||6} meses.`};if(sum(state.investments,'monthly')===0)return{title:'Começar aportes',text:'Sua base financeira permite considerar um aporte recorrente alinhado aos seus objetivos.'};return{title:'Acelerar patrimônio',text:'Sua estrutura principal está saudável. Direcione a sobra entre investimentos e metas prioritárias.'}}
+function personal(){const r=recommendation(),free=Math.max(0,cashflow()),resNeed=Math.max(0,essential()*(state.settings.emergencyMonths||6)-reserve());let plan=[];if(state.debts.some(x=>['Rotativo','Cheque especial'].includes(x.type))){plan=[['Dívida crítica',free*.7],['Reserva',free*.2],['Livre',free*.1]]}else if(resNeed>0){plan=[['Reserva',free*.6],['Meta principal',free*.25],['Livre',free*.15]]}else{plan=[['Investimentos',free*.6],['Metas',free*.25],['Livre',free*.15]]}return `<div class="grid"><div class="card span-8"><span class="badge">PRIORIDADE ATUAL</span><h2>${r.title}</h2><p>${r.text}</p><h3>Distribuição sugerida da sobra</h3><table>${plan.map(([n,v])=>`<tr><td>${n}</td><td><strong>${money(v)}</strong></td></tr>`).join('')}</table><h3>Como a renda é tratada</h3><p class="muted">O plano usa ${money(planningIncome())} como renda mensal conservadora. Entradas eventuais são consideradas bônus e não aumentam automaticamente seu padrão de gastos.</p></div>${card('Score atual',`<div class="kpi">${score()}</div><p>${level(score())}</p>`,4)}${card('Missão 1',`<strong>${r.title}</strong><p class="muted">Conclua esta ação antes de aumentar a complexidade do plano.</p>`,4)}${card('Missão 2',`<strong>Revisar renda variável</strong><p class="muted">Atualize Barraca e outras fontes para manter a média conservadora realista.</p>`,4)}${card('Missão 3',`<strong>Atualizar metas</strong><p class="muted">Defina valor e prazo para o objetivo principal.</p>`,4)}</div>`}
+function settings(){return `<div class="grid"><div class="card span-8"><h3>Perfil</h3><div class="form-grid"><label>Nome<input id="setName" value="${state.profile.name||''}"></label><label>Dependentes<input id="setDeps" type="number" value="${state.profile.dependents||0}"></label><label>Tipo geral de renda<select id="setIncomeType"><option ${state.profile.incomeType==='Fixa'?'selected':''}>Fixa</option><option ${state.profile.incomeType==='Variável'?'selected':''}>Variável</option><option ${state.profile.incomeType==='Mista'?'selected':''}>Mista</option></select></label><label>Meta reserva (meses)<input id="setMonths" type="number" value="${state.settings.emergencyMonths||6}"></label></div><button class="primary" data-action="save-settings">Salvar</button></div><div class="card span-4"><h3>Dados</h3><p class="muted">Os dados reais ficam neste navegador e podem ser enviados manualmente ao Drive. Guarde também backups JSON fora dele; limpar o navegador pode apagar a cópia local.</p><button class="ghost" data-action="export">Exportar JSON</button> <button class="ghost" data-action="pf-import-backup">Baixar backup anterior à importação</button> <button class="ghost danger" data-action="reset">Apagar dados locais</button></div><div class="card span-12"><h3>Google Drive — dados reais</h3><p id="pfCloudStatus" role="status" aria-live="polite" style="padding:12px;border:1px solid #cbd5e1;border-radius:9px;background:#f8fafc;overflow-wrap:anywhere;font-weight:600"></p><p class="muted">Envio manual autorizado por você. Cada envio cria uma nova versão privada no Drive da conta vinculada. O histórico de teste não será utilizado. O envio automático é opcional e funciona apenas enquanto esta página estiver aberta, conectada e autorizada. Não baixa nem substitui dados locais automaticamente.</p><div class="row"><button class="primary" data-action="pf-cloud-connect">Conectar Google</button><button class="ghost" id="pfCloudSend" data-action="pf-cloud-send" disabled>Enviar dados reais ao Drive</button><button class="ghost" id="pfCloudReceive" data-action="pf-cloud-receive" disabled>Carregar versão atual</button><button class="ghost" id="pfCloudHistory" data-action="pf-cloud-history" disabled>Atualizar histórico</button><button class="ghost" id="pfCloudDisconnect" data-action="pf-cloud-disconnect" disabled>Desconectar</button></div><div class="form-grid"><label class="full">Histórico de versões reais<select id="pfCloudVersions" disabled></select></label></div><div class="row"><button class="ghost" id="pfCloudRestore" data-action="pf-cloud-restore" disabled>Restaurar versão selecionada</button><button class="ghost" id="pfCloudExportVersion" data-action="pf-cloud-export-version" disabled>Baixar versão selecionada (JSON)</button><button class="ghost" data-action="pf-cloud-backup">Baixar backup anterior à restauração</button><button class="ghost" id="pfCloudAuto" data-action="pf-cloud-auto" disabled>Ativar envio automático</button></div><p class="muted mini">Em caso de conflito, preserve os dados locais com Exportar dados. As integrações Barraca e Estoque continuam bloqueadas.</p></div></div>`}
+function listRows(arr,type){if(!arr.length)return'<p class="muted">Nenhum item cadastrado.</p>';return `<table>${arr.map(x=>`<tr><td><strong>${x.name||x.type||'Item'}</strong><div class="mini muted">${x.cat||x.type||x.priority||''}</div></td><td>${money(x.value??x.balance??x.target??0)}</td><td><button class="ghost" data-delete="${type}:${x.id}">Excluir</button></td></tr>`).join('')}</table>`}
+const views={home,income,budget,debts:debtsView,goals,investments,patrimony,calendar,simulator,importer,reports,personal,settings};
+
+function openModal(html){pfRenderHtml($('#modal'),html);$('#modalBackdrop').classList.remove('hidden')}
+function closeModal(){$('#modalBackdrop').classList.add('hidden')}
+function toast(t){$('#toast').textContent=t;$('#toast').classList.remove('hidden');setTimeout(()=>$('#toast').classList.add('hidden'),2200)}
+function form(title,fields,cb){openModal(`<div class="row between"><h3>${title}</h3><button class="ghost" data-action="close">Fechar</button></div><div class="form-grid">${fields.map(f=>`<label class="${f.full?'full':''}">${f.label}${f.type==='select'?`<select id="${f.id}">${f.options.map(o=>{const val=typeof o==='string'?o:o.value,label=typeof o==='string'?o:o.label;return `<option value="${val}" ${String(f.value??'')===String(val)?'selected':''}>${label}</option>`}).join('')}</select>`:`<input id="${f.id}" type="${f.type||'text'}" value="${f.value??''}" ${f.placeholder?`placeholder="${f.placeholder}"`:''}>`}</label>`).join('')}</div><button class="primary" id="modalSave">Salvar</button>`);$('#modalSave').onclick=()=>{const data={};fields.forEach(f=>data[f.id]=$('#'+f.id).value);cb(data);closeModal();save()}}
+function bind(){
+ document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{page=b.dataset.page;render()});
+ document.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{const [t,id]=b.dataset.delete.split(':');const map={expense:'expenses',debt:'debts',goal:'goals',investment:'investments',asset:'assets',subscription:'subscriptions',provision:'provisions',income:'incomeSources',incomeEntry:'incomeEntries',transaction:'transactions'};state[map[t]]=state[map[t]].filter(x=>String(x.id)!==id);save()});
+ document.querySelectorAll('[data-edit-income]').forEach(b=>b.onclick=()=>editIncomeSource(b.dataset.editIncome));
+ document.querySelectorAll('[data-edit-tx]').forEach(b=>b.onclick=()=>editTransaction(b.dataset.editTx));
+ document.querySelectorAll('[data-view-file]').forEach(b=>b.onclick=()=>showImportedFile(decodeURIComponent(b.dataset.viewFile)));
+ document.querySelectorAll('[data-delete-rule]').forEach(b=>b.onclick=()=>{state.categoryRules=state.categoryRules.filter(r=>String(r.id)!==String(b.dataset.deleteRule));save()});
+ const cf=$('#txCatFilter'),kf=$('#txKindFilter');const applyTxFilters=()=>{const a=[...(state.transactions||[])].sort((x,y)=>(y.date||'').localeCompare(x.date||'')).filter(x=>(!cf?.value||x.category===cf.value)&&(!kf?.value||x.kind===kf.value));const w=$('#txTableWrap');if(w)pfRenderHtml(w,renderTxTable(a));document.querySelectorAll('#txTableWrap [data-edit-tx]').forEach(b=>b.onclick=()=>editTransaction(b.dataset.editTx))};if(cf)cf.onchange=applyTxFilters;if(kf)kf.onchange=applyTxFilters;
+ document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>action(b.dataset.action));
+ const bif=$('#bankImportFile');if(bif)bif.onchange=e=>{const f=e.target.files?.[0];if(f)handleBankImport(f)};
+}
+function sourceFields(src={}){return [
+ {id:'name',label:'Nome da fonte',value:src.name||''},
+ {id:'type',label:'Tipo',type:'select',value:src.type||'Fixa',options:['Fixa','Variável recorrente','Extra eventual','Negócio','Rendimento financeiro']},
+ {id:'origin',label:'Origem',value:src.origin||'Pessoal'},
+ {id:'expected',label:'Valor mensal esperado',type:'number',value:src.expected||0},
+ {id:'conservative',label:'Valor conservador para planejamento',type:'number',value:src.conservative||0},
+ {id:'active',label:'Ativa?',type:'select',value:String(src.active!==false),options:[{value:'true',label:'Sim'},{value:'false',label:'Não'}]}
+]}
+function editIncomeSource(id){const src=state.incomeSources.find(x=>String(x.id)===String(id));if(!src)return;form('Editar fonte de renda',sourceFields(src),d=>Object.assign(src,{name:d.name,type:d.type,origin:d.origin,expected:+d.expected,conservative:+d.conservative,active:d.active==='true'}))}
+async function syncBarraca(){
+  if(PF_MIGRATION_PREVIEW){toast('Integração bloqueada nesta prévia');return;}
+ const url=(state.settings.barracaUrl||'').trim();
+ if(!url){toast('Configure a URL da Barraca em Configurações');page='settings';render();return}
+ try{
+   toast('Sincronizando Barraca...');
+   const sep=url.includes('?')?'&':'?';
+   const resp=await fetch(`${url}${sep}api=lucro&competencia=${encodeURIComponent(monthKey())}&_=${Date.now()}`,{cache:'no-store'});
+   if(!resp.ok)throw new Error(`HTTP ${resp.status}`);
+   const data=await resp.json();
+   if(data.ok===false||data.sucesso===false)throw new Error(data.erro||'Resposta inválida');
+   const profit=Number(data.lucroLiquido??data.lucro_liquido??0);
+   const withdrawal=Number(data.retiradaPessoal??data.retirada_pessoal??profit);
+   const reinvest=Number(data.reinvestimento??0),cash=Number(data.caixaMantido??data.caixa_mantido??0);
+   const competence=String(data.competencia||data.competência||monthKey());
+   let src=state.incomeSources.find(s=>s.origin==='Barraca'||(s.name||'').toLowerCase()==='barraca');
+   if(!src){src={id:uid(),name:'Barraca',type:'Negócio',expected:profit,conservative:profit*.7,active:true,origin:'Barraca'};state.incomeSources.push(src)}
+   src.type='Negócio';src.origin='Barraca';src.active=true;
+   if(profit>0){src.expected=profit;if(!src.conservative)src.conservative=profit*.7}
+   const value=profit;
+   const existing=state.incomeEntries.find(x=>x.barraca&&x.month===competence);
+   const entry={id:existing?.id||uid(),sourceId:src.id,sourceName:'Barraca',type:'Negócio',value,month:competence,date:new Date().toISOString().slice(0,10),note:`Lucro ${money(profit)} · Retirada ${money(withdrawal)} · Reinvest. ${money(reinvest)} · Caixa ${money(cash)}`,barraca:true,businessProfit:profit,withdrawal,reinvestment:reinvest,businessCash:cash};
+   if(existing)Object.assign(existing,entry);else state.incomeEntries.push(entry);
+   save();toast('Barraca sincronizada');
+ }catch(e){alert(`Não foi possível sincronizar a Barraca.\n\n${e.message}\n\nVerifique se a URL do Web App está publicada para acesso e se retorna JSON.`)}
+}
+function action(a){
+ if(a==='bp-import'){page='importer';return render()}
+ if(a.startsWith('bp-show:')){const b=(state.payrollRecords||[]).find(x=>x.month===a.slice(8));if(b){openModal(pfBpDetails(b)+'<button class="ghost" id="bpClose">Fechar</button>');$('#bpClose').onclick=closeModal;}return;}
+ if(a==='pf-import-backup'){const raw=localStorage.getItem(KEY+'.beforeImport');if(!raw)return alert('Nenhum backup de importação disponível.');pfDownloadJson(raw,'personal-financeiro-antes-importacao.json');return;}
+ if(a==='pf-cloud-connect')return pfCloud.connect();
+ if(a==='pf-cloud-send')return pfCloud.send();
+ if(a==='pf-cloud-receive')return pfCloud.receive();
+ if(a==='pf-cloud-disconnect')return pfCloud.disconnect();
+ if(a==='pf-cloud-history')return pfCloud.history();
+ if(a==='pf-cloud-restore')return pfCloud.receive(true);
+ if(a==='pf-cloud-backup')return pfCloud.downloadBackup();
+ if(a==='pf-cloud-export-version')return pfCloud.exportVersion();
+ if(a==='pf-cloud-auto')return pfCloud.toggleAuto();
+ if(a==='close')return closeModal();
+ if(a==='open-personal'){page='personal';return render()}
+ if(a==='quick-money'){page='simulator';return render()}
+ if(a==='quick-buy'){page='simulator';return render()}
+ if(a==='add-income-source')return form('Nova fonte de renda',sourceFields(),d=>state.incomeSources.push({id:uid(),name:d.name,type:d.type,origin:d.origin,expected:+d.expected,conservative:+d.conservative,active:d.active==='true'}));
+ if(a==='add-income-entry'){
+   const opts=activeSources().map(s=>({value:String(s.id),label:`${s.name} — ${s.type}`}));opts.push({value:'extra',label:'Outra renda extra'});
+   return form('Registrar entrada',[{id:'sourceId',label:'Origem',type:'select',options:opts},{id:'value',label:'Valor recebido',type:'number'},{id:'date',label:'Data',type:'date',value:new Date().toISOString().slice(0,10)},{id:'note',label:'Observação',full:true}],d=>{const src=state.incomeSources.find(s=>String(s.id)===d.sourceId);state.incomeEntries.push({id:uid(),sourceId:src?.id||null,sourceName:src?.name||'Renda extra',type:src?.type||'Extra eventual',value:+d.value,date:d.date,month:(d.date||new Date().toISOString().slice(0,10)).slice(0,7),note:d.note||''})});
+ }
+ if(a==='sync-barraca')return syncBarraca();
+ if(a==='sync-business')return syncBusinessIntegrated(false);
+ if(a==='undo-last-import'){const hist=[...(state.importHistory||[])].sort((x,y)=>(y.at||'').localeCompare(x.at||''));const last=hist[0];if(!last)return;if(confirm(`Desfazer a importação ${last.file}?`)){state.transactions=state.transactions.filter(x=>String(x.importBatchId||'')!==String(last.id)&&!( !x.importBatchId && x.file===last.file && x.importedAt && x.importedAt.slice(0,19)===(last.at||'').slice(0,19)));state.importHistory=state.importHistory.filter(x=>String(x.id)!==String(last.id));save();toast('Última importação desfeita')}return}
+ if(a==='add-expense')return form('Nova despesa',[{id:'name',label:'Nome'},{id:'value',label:'Valor',type:'number'},{id:'cat',label:'Categoria',type:'select',options:['Essencial','Livre']}],d=>state.expenses.push({id:uid(),name:d.name,value:+d.value,cat:d.cat}));
+ if(a==='add-debt')return form('Nova dívida',[{id:'name',label:'Nome'},{id:'balance',label:'Saldo',type:'number'},{id:'payment',label:'Parcela mensal',type:'number'},{id:'type',label:'Tipo',type:'select',options:['Empréstimo','Financiamento','Cartão parcelado','Rotativo','Cheque especial']}],d=>state.debts.push({id:uid(),name:d.name,balance:+d.balance,payment:+d.payment,type:d.type}));
+ if(a==='add-goal')return form('Nova meta',[{id:'name',label:'Nome'},{id:'target',label:'Valor alvo',type:'number'},{id:'current',label:'Já acumulado',type:'number'},{id:'months',label:'Prazo (meses)',type:'number'}],d=>state.goals.push({id:uid(),name:d.name,target:+d.target,current:+d.current,months:+d.months,priority:'Normal'}));
+ if(a==='add-investment')return form('Novo investimento',[{id:'name',label:'Nome'},{id:'value',label:'Valor atual',type:'number'},{id:'monthly',label:'Aporte mensal',type:'number'},{id:'income',label:'Renda mensal gerada',type:'number'}],d=>state.investments.push({id:uid(),name:d.name,value:+d.value,monthly:+d.monthly,income:+d.income}));
+ if(a==='add-asset')return form('Novo ativo',[{id:'name',label:'Nome'},{id:'value',label:'Valor',type:'number'}],d=>state.assets.push({id:uid(),name:d.name,value:+d.value}));
+ if(a==='add-subscription')return form('Nova assinatura',[{id:'name',label:'Nome'},{id:'value',label:'Valor mensal',type:'number'}],d=>state.subscriptions.push({id:uid(),name:d.name,value:+d.value}));
+ if(a==='add-provision')return form('Nova provisão',[{id:'name',label:'Nome'},{id:'monthly',label:'Valor mensal',type:'number'}],d=>state.provisions.push({id:uid(),name:d.name,monthly:+d.monthly}));
+ if(a==='save-settings'){state.profile.name=$('#setName').value;state.profile.dependents=+$('#setDeps').value;state.profile.incomeType=$('#setIncomeType').value;state.settings.emergencyMonths=+$('#setMonths').value;state.profile.income=planningIncome();save();toast('Configurações salvas');return}
+ if(a==='save-drive-settings'){state.settings.driveUrl=$('#setDriveUrl').value.trim();state.settings.driveEnabled=$('#setDriveEnabled').value==='true';state.settings.driveAutoSync=$('#setDriveAuto').value==='true';save(true);toast('Conexão com Drive salva');return}
+ if(a==='test-drive')return testDriveSync();
+ if(a==='push-drive')return pushDriveState(false);
+ if(a==='pull-drive')return pullDriveState();
+ if(a==='save-barraca-settings'){state.settings.barracaUrl=$('#setBarracaUrl').value.trim();state.settings.barracaEnabled=$('#setBarracaEnabled').value==='true';state.settings.barracaUseWithdrawal=false;state.settings.businessDiscountMode=$('#setBusinessMode')?.value||'compras';save();toast('Integração salva');return}
+ if(a==='simulate-buy'){const v=+$('#simBuy').value,p=Math.max(1,+$('#simInstallments').value),down=+$('#simDown').value,monthly=Math.max(0,v-down)/p,comp=(debtPayment()+monthly)/(planningIncome()||1)*100;pfRenderHtml($('#simBuyResult'),`Parcela estimada: <strong>${money(monthly)}</strong>. Comprometimento mensal passaria para <strong>${pct(comp)}</strong>. ${comp>35?'A compra deixa o orçamento mais apertado.':'A compra parece caber no orçamento informado, mas avalie a reserva e as metas.'}`);return}
+ if(a==='simulate-extra'){const v=+$('#simExtra').value,r=recommendation();pfRenderHtml($('#simExtraResult'),`Prioridade: <strong>${r.title}</strong>. Sugestão inicial: ${money(v*.7)} para prioridade, ${money(v*.2)} para reserva/meta e ${money(v*.1)} livre.`);return}
+ if(a==='export'){const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),u=URL.createObjectURL(blob),x=document.createElement('a');x.href=u;x.download='personal-financeiro-real-backup.json';x.click();URL.revokeObjectURL(u);return}
+ if(a==='reset'){if(confirm('Apagar TODOS os dados cadastrados neste navegador e começar do zero?')){try{pfCloud.pauseForImport();pfBeforeReplace(JSON.stringify(state));const next=clone(defaultState);pfWriteLocal(next);state=next;render();toast('Dados locais zerados. Backup anterior preservado.')}catch(e){alert('Não foi possível zerar com segurança: '+e.message)}}return}
+}
+
+$('#modalBackdrop').onclick=e=>{if(e.target===$('#modalBackdrop'))closeModal()};
+$('#importFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{
+ if(location.origin!=='https://personal-financeiro.pages.dev')throw Error('Importe apenas no endereço oficial.');
+ if(f.size>5*1024*1024)throw Error('Arquivo maior que 5 MB. O conteúdo original foi preservado.');
+ const parsed=JSON.parse(await f.text()),next=pfValidateBackup(parsed),raw=JSON.stringify(state);
+ if((next.incomeSources||[]).some(x=>/^sal[aá]rio\s+teste$/i.test(String(x.name||'').trim())))throw Error('Este arquivo contém a fonte fictícia Salário Teste. Selecione o backup original.');
+ const counts=Object.keys(defaultState).filter(k=>Array.isArray(defaultState[k])).map(k=>k+': '+next[k].length).join('\n');
+ if(!confirm('Conferência do backup original:\n'+counts+'\n\nContinuar?'))return;
+ if(!confirm('Importar seu backup financeiro real somente neste navegador? A cópia local atual será preservada. Nada será enviado ao Drive.'))return;
+ pfCloud.pauseForImport();pfBeforeReplace(raw);pfWriteLocal(next);state=next;render();toast('Dados reais importados localmente. Backup anterior preservado.');
+ }catch(err){alert('Importação bloqueada: '+err.message)}};
+
+const pfCloud=(()=>{
+ const scope='https://www.googleapis.com/auth/drive.file', marker='pf-real-snapshot-v1', api='https://www.googleapis.com/drive/v3', origin='https://personal-financeiro.pages.dev';
+ const clientId='813189699634-kavqlsrb1sa3m0aeb5anhahd2oqhh6ba.apps.googleusercontent.com';
+ const baseKey=KEY+'.cloudBase', backupKey=KEY+'.beforeCloudRestore', accountKey=KEY+'.cloudAccount';
+ let token=null,expires=0,account='',busy=false,auto=false,timer=0,expiryTimer=0,stale=false,msg='Aguardando conexão Google.',versions=[],head=null;
+ const el=id=>document.getElementById(id);
+ const current=()=>JSON.stringify(state);
+ const authorized=()=>location.origin===origin&&!!token&&Date.now()<expires&&!pfLoadError;
+ function refresh(){
+  if(token&&Date.now()>=expires&&!busy){token=null;account='';auto=false;clearTimeout(timer);msg='Autorização expirada. Clique em Conectar Google novamente.';}
+  const allowed=authorized()&&!!account&&!busy&&!stale&&localStorage.getItem(accountKey)===account;
+  const summary=el('pfSyncSummary');if(summary)summary.textContent=(auto?'Automático ativo nesta sessão':'Automático desativado')+' — '+msg;
+  if(el('pfCloudStatus')){const status=el('pfCloudStatus');status.textContent=msg;const warning=/bloquead|conflito|falha|atenção|expirad/i.test(msg);status.style.color=warning?'#991b1b':'#0f172a';status.style.background=warning?'#fef2f2':'#f8fafc';status.style.borderColor=warning?'#fca5a5':'#cbd5e1';}
+  for(const id of ['pfCloudSend','pfCloudReceive','pfCloudHistory','pfCloudRestore','pfCloudAuto','pfCloudExportVersion'])if(el(id))el(id).disabled=!allowed;
+  if(versions.length&&!head)for(const id of ['pfCloudSend','pfCloudReceive','pfCloudRestore','pfCloudAuto'])if(el(id))el(id).disabled=true;
+  if(el('pfCloudExportVersion'))el('pfCloudExportVersion').disabled=!allowed||!versions.length;
+  if(el('pfCloudAuto'))el('pfCloudAuto').textContent=auto?'Desativar envio automático':'Ativar envio automático';
+  if(el('pfCloudDisconnect'))el('pfCloudDisconnect').disabled=busy||!token;
+  const c=document.querySelector('[data-action="pf-cloud-connect"]');if(c)c.disabled=busy||location.origin!==origin||stale||pfLoadError;
+  if(el('pfCloudVersions')){
+   const select=el('pfCloudVersions'),previous=select.value;select.replaceChildren();
+   for(const f of versions){const o=document.createElement('option');o.value=f.id;o.textContent=new Date(f.createdTime).toLocaleString('pt-BR')+(f.id===head?.id?' — atual':'')+' — '+f.id.slice(-8);select.append(o)}
+   if(versions.some(f=>f.id===previous))select.value=previous;
+   select.disabled=!allowed||!versions.length;
+  }
+ }
+ function say(t){msg=t;refresh()}
+ function stopAuto(){auto=false;clearTimeout(timer);refresh()}
+ function finish(){busy=false;refresh();if(auto&&authorized()&&account&&!stale){const b=base();if(b?.account===account&&b.id&&b.hash)checkDirty().catch(e=>{stopAuto();say('Não foi possível conferir a versão local: '+e.message)})}}
+ function base(){try{return JSON.parse(localStorage.getItem(baseKey)||'null')}catch{return null}}
+ async function hash(raw){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw));return Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('')}
+ function setBase(id,digest){localStorage.setItem(baseKey,JSON.stringify({account,id,hash:digest}));}
+ async function checkDirty(){const b=base(),raw=current();if(auto&&b?.account===account&&b.hash!==await hash(raw))schedule()}
+ // No persistent access token. Only a SHA-256 digest identifies the last synchronized local state.
+ function localUnchanged(raw){return current()===raw&&localStorage.getItem(KEY)===pfPersisted&&!stale&&!pfLoadError}
+ async function request(url,options={}){
+  if(!authorized()||stale||(account&&localStorage.getItem(accountKey)&&localStorage.getItem(accountKey)!==account))throw Error('Conecte novamente no endereço oficial.');
+  const response=await fetch(url,{...options,headers:{...options.headers,Authorization:'Bearer '+token},cache:'no-store',redirect:'error'});
+  if(!response.ok){if(response.status===401){token=null;expires=0;stopAuto()}throw Error('Google Drive: HTTP '+response.status)}
+  return response.json();
+ }
+ async function list(allowConflict=false){
+  let all=[],next='';
+  do{
+   const q=new URLSearchParams({q:"trashed = false and appProperties has { key='aplicativo' and value='"+marker+"' }",fields:'nextPageToken,files(id,name,createdTime,appProperties)',pageSize:'1000'});
+   if(next)q.set('pageToken',next);
+   const result=await request(api+'/files?'+q);all.push(...(result.files||[]));next=result.nextPageToken||'';
+   if(all.length>10000)throw Error('Histórico muito grande. Nenhuma alteração efetuada.');
+  }while(next);
+  const ids=new Set(all.map(f=>f.id)),parents=new Set();
+  for(const f of all){
+   const parent=f.appProperties?.parent;
+   if(!f.name.startsWith('PF-SNAPSHOT-REAL-')||!parent||(parent!=='root'&&!ids.has(parent)))throw Error('Histórico incompleto ou incompatível. Nenhuma alteração efetuada.');
+   if(parent!=='root')parents.add(parent);
+  }
+  const heads=all.filter(f=>!parents.has(f.id));
+  versions=all.sort((a,b)=>String(b.createdTime).localeCompare(String(a.createdTime))||b.id.localeCompare(a.id));
+  head=heads.length===1?heads[0]:null;refresh();
+  if(all.length&&heads.length!==1&&!allowConflict)throw Error('Conflito entre versões no Drive. Cópias preservadas; envie ou restaure apenas após revisão. Você pode baixar as versões separadamente.');
+  return head;
+ }
+ function validate(raw){
+  pfValidateBackup(raw);
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Estado inválido.');
+  for(const k of Object.keys(defaultState)){
+   const d=defaultState[k],v=raw[k];
+   if(Array.isArray(d)&&!Array.isArray(v))throw Error('Campo inválido: '+k);
+   if(d&&!Array.isArray(d)&&typeof d==='object'&&(!v||typeof v!=='object'||Array.isArray(v)))throw Error('Campo inválido: '+k);
+  }
+  return raw;
+ }
+ function safeState(raw){
+  const copy=clone(validate(raw));
+  // Keep old integration settings locally; do not upload endpoint URLs or activate legacy connections.
+  copy.settings.driveUrl='';copy.settings.barracaUrl='';copy.settings.driveEnabled=false;copy.settings.driveAutoSync=false;copy.settings.barracaEnabled=false;copy.settings.businessAutoSync=false;
+  return copy;
+ }
+ async function read(f){
+  const data=await request(api+'/files/'+encodeURIComponent(f.id)+'?alt=media');
+  if(data?.formato!==marker||data.ficticio!==false||data.parent!==f.appProperties.parent||data.nonce!==f.appProperties.nonce)throw Error('Cópia incompatível.');
+  return safeState(pfValidateBackup(data.state));
+ }
+ function connect(){
+  if(busy||stale)return;
+  if(location.origin!==origin)return say('Use exclusivamente '+origin);
+  if(!window.google?.accounts?.oauth2){say('Autorização Google ainda não carregada. Abra diretamente no Chrome e atualize a página.');alert(msg);return;}
+  stopAuto();token=null;account='';busy=true;say('Autorize sua conta Google.');
+  try{
+   google.accounts.oauth2.initTokenClient({client_id:clientId,scope,include_granted_scopes:false,
+    callback:async r=>{
+     try{
+      if(r.error||!r.access_token||!google.accounts.oauth2.hasGrantedAllScopes(r,scope))throw Error('Autorização não concluída.');
+      token=r.access_token;expires=Date.now()+Number(r.expires_in||3600)*1000-30000;clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>{stopAuto();refresh()},Math.max(0,expires-Date.now()+50));
+      const about=await request(api+'/about?fields=user(permissionId,emailAddress)');
+      account=about.user?.permissionId||'';const email=about.user?.emailAddress||'';
+      if(!account||!email)throw Error('Conta Google não identificada.');
+      const pinned=localStorage.getItem(accountKey);
+      if(pinned&&pinned!==account)throw Error('Conta diferente da vinculada neste navegador. Desconecte e use a conta original.');
+      if(!pinned){if(!confirm('Vincular este ambiente financeiro à conta '+email+'? Confirme que é sua conta pessoal correta.'))throw Error('Vinculação cancelada.');localStorage.setItem(accountKey,account);}
+      const h=await list(true);
+      say(h?'Conectado. Há versões reais no Drive. Carregue a atual antes de editar em outro aparelho.':versions.length?'Conflito detectado. Baixe as versões para revisão; envio e restauração bloqueados.':'Conectado. Ainda não há versões financeiras.');
+     }catch(e){stopAuto();token=null;expires=0;account='';say('Falha na conexão: '+e.message);alert(msg)}finally{finish()}
+    },error_callback:e=>{say('Falha na autorização: '+(e.type||'pop-up')+'. Abra diretamente no Chrome e tente novamente.');finish();alert(msg)}
+   }).requestAccessToken({prompt:'select_account'});
+  }catch(e){say('Falha ao iniciar autorização: '+e.message);finish();alert(msg)}
+ }
+ async function send(automatic=false){
+  if(busy||!authorized()||!account||stale||(automatic&&!auto))return;
+  if(!automatic&&!confirm('Criar uma cópia de TODOS os dados financeiros reais deste aparelho no Google Drive da conta vinculada? O arquivo será privado por padrão e versões anteriores não serão substituídas.')){say('Envio cancelado. Nenhum arquivo foi alterado.');return;}
+  busy=true;say('Conferindo versões e alterações...');
+  try{
+   const raw=current(),digest=await hash(raw),data=safeState(JSON.parse(raw)),b=base(),h=await list();
+   if(h&&(!b||b.account!==account||b.id!==h.id))throw Error('O Drive tem uma versão diferente. Exporte seus dados locais e carregue a versão atual antes de enviar.');
+   if(!h&&b?.account===account&&b.id)throw Error('Histórico remoto desapareceu. Envio interrompido.');
+   if(!h&&(pfPersisted===null||!Object.keys(defaultState).some(k=>Array.isArray(defaultState[k])&&data[k].length)&&!data.profile.name&&!data.profile.income))throw Error('Não há registros locais para iniciar o histórico. Importe seu backup original no computador primeiro.');
+   if(automatic&&(!b||b.account!==account||!h||b.id!==h.id))throw Error('Envio automático exige uma versão previamente sincronizada.');
+   if(h&&b.hash===digest){say('Sem alterações desde a última sincronização.');if(!automatic)alert('Sem alterações desde a última sincronização. Nenhuma nova versão criada.');return}
+   if(!localUnchanged(raw)||(automatic&&pfPersisted!==raw))throw Error('Os dados locais mudaram ou não foram salvos. Exporte uma cópia e confira antes de enviar.');
+   if(automatic&&!auto)return;
+   const parent=h?.id||'root',nonce=crypto.randomUUID();
+   const payload={formato:marker,ficticio:false,nonce,parent,state:data};
+   const name='PF-SNAPSHOT-REAL-'+nonce+'.json',boundary='pf_'+nonce;
+   const meta={name,mimeType:'application/json',appProperties:{aplicativo:marker,parent,nonce}};
+   const body=new Blob(['--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n',JSON.stringify(meta),'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n',JSON.stringify(payload),'\r\n--'+boundary+'--\r\n'],{type:'multipart/related; boundary='+boundary});
+   if(body.size>5*1024*1024)throw Error('Cópia maior que 5 MB. Exporte o JSON local; esta versão não envia arquivos grandes.');
+   const f=await request('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,appProperties',{method:'POST',headers:{'Content-Type':body.type},body});
+   if(!f.id||f.name!==name)throw Error('Criação não confirmada.');
+   const checked=await read(f);
+   if(JSON.stringify(checked)!==JSON.stringify(data))throw Error('Conteúdo da versão não confirmado.');
+   const latest=await list();if(latest?.id!==f.id)throw Error('Outra versão apareceu. Cópias preservadas; envio interrompido.');
+   setBase(f.id,digest);
+   say('Nova versão financeira salva e conferida no Drive.'+(current()!==raw?' Há alterações locais posteriores.':''));if(!automatic)alert(msg);
+  }catch(e){stopAuto();say('Envio bloqueado: '+e.message);if(!automatic)alert(msg)}finally{finish()}
+ }
+ function schedule(){
+  if(!auto||!authorized()||!account||stale||busy)return;
+  clearTimeout(timer);timer=setTimeout(()=>send(true),12000);
+ }
+ function changed(){if(auto){say('Alterações salvas no aparelho. Backup pendente.');schedule()}}
+ function pauseOnError(){stopAuto();say('Falha no salvamento local. Envio automático desativado. Exporte uma cópia.');}
+ async function history(){
+  if(busy||!authorized()||!account||stale)return;
+  busy=true;say('Consultando versões...');
+  try{await list(true);if(versions.length&&!head){stopAuto();say('Conflito detectado. Baixe as versões separadamente para revisão.')}else say(versions.length+' versão(ões) financeira(s) disponíveis. Nenhuma informação local foi modificada.')}
+  catch(e){stopAuto();say(e.message)}finally{finish()}
+ }
+ async function receive(older=false){
+  if(busy){alert('Há uma operação em andamento.');return}if(!authorized()||!account||stale){alert('Não foi possível iniciar a recuperação. Reconecte ao Google ou recarregue a página.');return}
+  const selected=el('pfCloudVersions')?.value;stopAuto();busy=true;say('Conferindo versão e backup local...');
+  try{
+   const raw=current(),h=await list();
+   if(!h)throw Error('Nenhuma versão financeira encontrada nesta conta Google. Confira se é a mesma conta usada no computador.');
+   const f=older?versions.find(x=>x.id===selected):h;
+   if(!f)throw Error('Selecione uma versão.');
+   const data=await read(f),latest=await list();
+   if(latest?.id!==h.id||!localUnchanged(raw))throw Error('Dados alterados durante a leitura. Tente novamente.');
+   if(!confirm('Restaurar esta versão financeira neste aparelho? Os dados locais atuais serão guardados em uma cópia de recuperação. O Drive não será alterado.')){say('Restauração cancelada.');return}
+   // Persist backup before replacing state. If quota fails, stop without replacing.
+   localStorage.setItem(backupKey,raw);if(localStorage.getItem(backupKey)!==raw)throw Error('Backup anterior não confirmado.');
+   const next=pfValidateBackup(data),nextRaw=JSON.stringify(next),digest=await hash(nextRaw);
+   if(!localUnchanged(raw))throw Error('Dados locais alterados durante o preparo. Tente novamente.');
+   const previousBase=localStorage.getItem(baseKey);
+   // Persist the compact base first, roll back metadata if the local replacement fails.
+   setBase(h.id,f.id===h.id?digest:'');
+   try{pfWriteLocal(next)}catch(e){if(previousBase===null)localStorage.removeItem(baseKey);else localStorage.setItem(baseKey,previousBase);throw e}
+   state=next;
+   render();say('Versão financeira restaurada. Backup local anterior preservado.'+(f.id===h.id?'':' Versão histórica carregada; envie manualmente se quiser criar uma nova versão.'));alert(msg+' Confira seus registros no menu Início.');
+  }catch(e){say('Restauração bloqueada: '+e.message);alert(msg)}finally{finish()}
+ }
+ async function toggleAuto(){
+  if(busy||!authorized()||!account||stale)return;
+  if(auto){stopAuto();say('Envio automático desativado.');return}
+  if(!confirm('Ativar envio automático dos seus dados financeiros reais ao Google Drive nesta sessão? Cada alteração salva poderá gerar uma nova versão. Nenhum dado será baixado automaticamente.'))return;
+  busy=true;say('Conferindo a versão de referência...');
+  try{
+   const raw=current(),b=base(),h=await list();
+   if(!h||!b||b.account!==account||b.id!==h.id||!b.hash)throw Error('Envie ou carregue a versão atual antes de ativar o automático. Preserve alterações locais com Exportar dados.');
+   if(!localUnchanged(raw)||pfPersisted!==raw)throw Error('Dados locais não conferidos. Salve ou recarregue antes de ativar.');
+   // Never publish pre-existing unsynchronized changes merely by enabling automation.
+   if(await hash(raw)!==b.hash)throw Error('Há alterações locais pendentes. Envie manualmente antes de ativar o automático.');
+   auto=true;say('Envio automático ativado. As próximas alterações salvas serão enviadas após cerca de 12 segundos.');
+  }catch(e){stopAuto();say('Ativação bloqueada: '+e.message);alert(msg)}finally{finish()}
+ }
+ async function exportVersion(){
+  if(busy||!authorized()||!account||stale)return;
+  const selected=el('pfCloudVersions')?.value;busy=true;say('Preparando cópia selecionada...');
+  try{await list(true);const f=versions.find(x=>x.id===selected);if(!f)throw Error('Selecione uma versão disponível.');
+   const data=await read(f);pfDownloadJson(JSON.stringify(data,null,2),'personal-financeiro-real-versao-'+f.id.slice(-8)+'.json');say('Versão baixada sem alterar os dados locais ou o Drive.');
+  }catch(e){say('Falha: '+e.message)}finally{finish()}
+ }
+ function downloadBackup(){
+  const raw=localStorage.getItem(backupKey);if(!raw){say('Ainda não há backup de recuperação neste navegador.');return}
+  const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='personal-financeiro-real-antes-restauracao.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }
+ function disconnect(){if(busy)return;stopAuto();clearTimeout(expiryTimer);token=null;expires=0;account='';say('Sessão encerrada. Nenhum arquivo foi excluído.')}
+ window.addEventListener('storage',e=>{if(e.key===KEY||e.key===baseKey||e.key===accountKey||e.key===null){stale=true;stopAuto();say('Outra aba alterou os dados. Recarregue esta página antes de sincronizar.')}});
+ window.addEventListener('offline',()=>{stopAuto();say('Sem internet. Dados locais preservados; automático desativado.')});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+ function pauseForImport(){if(busy||stale)throw Error('Aguarde a sincronização ou recarregue a página se outra aba alterou os dados.');stopAuto();say('Envio automático pausado após alteração local.');}
+ return {connect,send,receive,history,toggleAuto,downloadBackup,disconnect,refresh,changed,pauseForImport,exportVersion,pauseOnError};
+})();
+render();
