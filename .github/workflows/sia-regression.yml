@@ -20,3 +20,10 @@ jobs:
           node --check real/app-v17.js
           node --check real/sw.js
           node --check real/install-v1.js
+          node --check real/pdf-reader-v1.js
+      - name: Preparar navegador de teste
+        run: |
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Testar PDF real com dados fictícios
+        run: node tests/pdf-real.test.mjs

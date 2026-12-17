@@ -1,11 +1,11 @@
 (()=>{
 'use strict';
-const parentOrigin='https://personal-financeiro.pages.dev';
-const cdn='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/6.5.438/';
+const parentOrigin=new URL(location.href).origin;
+const cdn='https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/';
 let used=false;
 async function extract(buffer){
  const lib=await import(cdn+'pdf.min.mjs');
- if(lib.version!=='6.5.438')throw Error('Versão do leitor inesperada.');
+ if(lib.version!=='5.4.624')throw Error('Versão do leitor inesperada.');
  lib.GlobalWorkerOptions.workerSrc=cdn+'pdf.worker.min.mjs';
  const task=lib.getDocument({data:new Uint8Array(buffer),isEvalSupported:false,enableScripting:false,useWasm:false,useWorkerFetch:false,disableFontFace:true,isOffscreenCanvasSupported:false,isImageDecoderSupported:false,stopAtErrors:true});
  try{
@@ -19,6 +19,7 @@ async function extract(buffer){
    function flush(){if(!row.length)return;const line=row.sort((a,b)=>a.x-b.x).map(x=>x.s).join(' ');chars+=line.length;lines.push(line);row=[];if(chars>2000000||lines.length>50000)throw Error('Extrato muito extenso. Divida o arquivo.');}
    for(const it of items){if(lastY!==null&&Math.abs(it.y-lastY)>2)flush();row.push(it);lastY=it.y;}flush();page.cleanup();
   }
+  if(!lines.length)throw Error('PDF sem camada de texto. Documentos digitalizados ainda precisam de reconhecimento de imagem.');
   return lines;
  }finally{await task.destroy();}
 }
