@@ -6,7 +6,7 @@ const js=readFileSync(new URL('../real/app-v17.js',import.meta.url),'utf8');
 const sw=readFileSync(new URL('../real/sw.js',import.meta.url),'utf8');
 for(const id of ['pfActions','pfAddFile','pfSmartFile','importFile','pfGoogleHome'])assert.equal([...html.matchAll(new RegExp('id="'+id+'"','g'))].length,1);
 assert.match(html,/accept="\.json,\.pdf,\.csv,\.ofx,\.txt/);
-assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v14/);
+assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v15/);
 const start=js.indexOf('async function pfSmartKind('),end=js.indexOf("$('#pfAddFile').onclick=",start);
 assert.ok(start>=0&&end>start);
 const calls=[],ctx={toast:message=>calls.push(['message',message]),importLocalBackup:async f=>calls.push(['backup',f.name]),handleBankImport:async(f,kind)=>calls.push(['bank',f.name,kind]),render:()=>calls.push(['render']),page:'home'};
@@ -99,4 +99,32 @@ console.log('OCR: assinatura JPEG/PNG e documentos genéricos não tratados como
  assert.match(js,/data-action="bp-show:'\+pfBpEscape\(b.month\)/);
  assert.match(js,/pfBpEscape\(pfDisplayDate\(x.date\)\)/);
  console.log('Datas e categorias: formato brasileiro, valores internos preservados, regras aprendidas aplicadas por correspondência exata, conflitos e categorias inválidas ignorados.');
+}
+
+{
+ const a=js.indexOf('function pfValidateCentral('),b=js.indexOf('function pfCentralDetails(',a);
+ assert.ok(a>=0&&b>a);
+ const c={clone:x=>JSON.parse(JSON.stringify(x))};
+ vm.runInNewContext(js.slice(a,b),c);
+ const summary={format:'central-personal-summary-v1',month:'2026-12',exportedAt:'2026-12-17T12:00:00.000Z',sales:100000,labor:5000,expenses:3000,cmv:null,purchases:40000,operatingResult:null};
+ const original={incomeSources:[{id:'ficticio',expected:100}],incomeEntries:[{id:'recebimento',value:100}],transactions:[{id:'despesa',value:50}],settings:{example:true},centralSummaries:[]};
+ const before=JSON.stringify(original),next=c.pfApplyCentral(original,summary);
+ assert.equal(next.centralSummaries.length,1);
+ assert.equal(next.centralSummaries[0].operatingResult,null);
+ for(const k of ['incomeSources','incomeEntries','transactions','settings'])assert.equal(JSON.stringify(next[k]),JSON.stringify(original[k]));
+ assert.equal(JSON.stringify(original),before);
+ assert.throws(()=>c.pfApplyCentral(next,summary),/já importado/);
+ assert.throws(()=>c.pfApplyCentral(next,{...summary,purchases:1}),/conflitantes/);
+ assert.throws(()=>c.pfApplyCentral(next,{...summary,exportedAt:'2026-12-16T12:00:00.000Z'}),/mais recente/);
+ assert.throws(()=>c.pfValidateCentral({...summary,operatingResult:92000}),/sem cobertura/);
+ assert.throws(()=>c.pfValidateCentral({...summary,cmv:20000,operatingResult:92000}),/não confere/);
+ assert.throws(()=>c.pfValidateCentral({...summary,purchases:-1}),/inválidos/);
+ assert.throws(()=>c.pfValidateCentral({...summary,extra:true}),/inválido/);
+ const newer=c.pfApplyCentral(next,{...summary,exportedAt:'2026-12-18T12:00:00.000Z',cmv:20000,operatingResult:72000});
+ assert.equal(newer.centralSummaries.length,1);assert.equal(newer.centralSummaries[0].operatingResult,72000);
+ ctx.pfReviewCentral=x=>calls.push(['central',x.month]);
+ const doc=file('resumo.json',JSON.stringify(summary));
+ assert.equal(await ctx.pfSmartKind(doc),'central');
+ await ctx.pfSmartImport(doc);assert.deepEqual(calls.at(-1),['central','2026-12']);
+ console.log('Resumo Central: importação separada da renda, cobertura desconhecida, proteção contra versões antigas e validação dos totais.');
 }
