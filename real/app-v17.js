@@ -106,7 +106,7 @@ function load(){try{pfPersisted=localStorage.getItem(KEY);return pfPersisted===n
 function pfWriteLocal(next){
  if(pfLoadError)throw Error('Dados locais não puderam ser lidos. Nenhum arquivo será substituído.');
  if(localStorage.getItem(KEY)!==pfPersisted)throw Error('Outra aba modificou os dados. Exporte se necessário e recarregue antes de continuar.');
- const raw=JSON.stringify(next);localStorage.setItem(KEY,raw);pfPersisted=raw;
+ const raw=JSON.stringify(next);localStorage.setItem(KEY,raw);if(localStorage.getItem(KEY)!==raw)throw Error('Salvamento local não confirmado.');pfPersisted=raw;
 }
 function pfBeforeReplace(raw){if(pfLoadError||localStorage.getItem(KEY)!==pfPersisted)throw Error('Dados locais alterados ou indisponíveis. Recarregue antes de continuar.');
  localStorage.setItem(KEY+'.beforeImport',raw);
@@ -732,6 +732,23 @@ $('#pfAddFile').onclick=()=>{$('#pfActions').open=false;$('#pfSmartFile').click(
 $('#pfSmartFile').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)void pfSmartImport(file)};
 for(const button of $('#pfActions').querySelectorAll('[data-action],[data-page]'))button.addEventListener('click',()=>{$('#pfActions').open=false});
 
+// Validate the immutable version chain before using its latest version.
+function pfVersionHead(files){
+ if(!Array.isArray(files)||files.length>10000)throw Error('Histórico muito grande ou inválido.');
+ if(!files.length)return null;
+ const by=new Map(),children=new Map();
+ for(const f of files){
+  const p=f?.appProperties,parent=p?.parent;
+  if(typeof f?.id!=='string'||!f.id||f.id==='root'||by.has(f.id)||typeof f.name!=='string'||!f.name.startsWith('PF-SNAPSHOT-REAL-')||typeof parent!=='string'||!parent||p.aplicativo!=='pf-real-snapshot-v1'||typeof p.nonce!=='string'||!p.nonce)throw Error('Histórico incompleto ou incompatível. Nenhuma alteração efetuada.');
+  by.set(f.id,f);children.set(parent,(children.get(parent)||0)+1);
+ }
+ for(const f of files)if(f.appProperties.parent!=='root'&&!by.has(f.appProperties.parent))throw Error('Histórico incompleto. Nenhuma alteração efetuada.');
+ if(children.get('root')!==1||[...children.values()].some(n=>n>1))return null;
+ const heads=files.filter(f=>!children.has(f.id));if(heads.length!==1)return null;
+ let cursor=heads[0];const seen=new Set();
+ while(cursor){if(seen.has(cursor.id))return null;seen.add(cursor.id);cursor=cursor.appProperties.parent==='root'?null:by.get(cursor.appProperties.parent)}
+ return seen.size===files.length?heads[0]:null;
+}
 const pfCloud=(()=>{
  const scope='https://www.googleapis.com/auth/drive.file', marker='pf-real-snapshot-v1', api='https://www.googleapis.com/drive/v3', origin='https://personal-financeiro.pages.dev';
  const clientId='813189699634-kavqlsrb1sa3m0aeb5anhahd2oqhh6ba.apps.googleusercontent.com';
@@ -792,16 +809,11 @@ const pfCloud=(()=>{
    const result=await request(api+'/files?'+q);all.push(...(result.files||[]));next=result.nextPageToken||'';
    if(all.length>10000)throw Error('Histórico muito grande. Nenhuma alteração efetuada.');
   }while(next);
-  const ids=new Set(all.map(f=>f.id)),parents=new Set();
-  for(const f of all){
-   const parent=f.appProperties?.parent;
-   if(!f.name.startsWith('PF-SNAPSHOT-REAL-')||!parent||(parent!=='root'&&!ids.has(parent)))throw Error('Histórico incompleto ou incompatível. Nenhuma alteração efetuada.');
-   if(parent!=='root')parents.add(parent);
-  }
-  const heads=all.filter(f=>!parents.has(f.id));
+  // Preserve the list for separate recovery even when the chain branches.
+  head=pfVersionHead(all);
   versions=all.sort((a,b)=>String(b.createdTime).localeCompare(String(a.createdTime))||b.id.localeCompare(a.id));
-  head=heads.length===1?heads[0]:null;refresh();
-  if(all.length&&heads.length!==1&&!allowConflict)throw Error('Conflito entre versões no Drive. Cópias preservadas; envie ou restaure apenas após revisão. Você pode baixar as versões separadamente.');
+  refresh();
+  if(all.length&&!head&&!allowConflict)throw Error('Conflito entre versões no Drive. Cópias preservadas; envie ou restaure apenas após revisão. Você pode baixar as versões separadamente.');
   return head;
  }
  function validate(raw){
