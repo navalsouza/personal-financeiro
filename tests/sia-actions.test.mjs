@@ -6,7 +6,7 @@ const js=readFileSync(new URL('../real/app-v17.js',import.meta.url),'utf8');
 const sw=readFileSync(new URL('../real/sw.js',import.meta.url),'utf8');
 for(const id of ['pfActions','pfAddFile','pfSmartFile','importFile','pfGoogleHome'])assert.equal([...html.matchAll(new RegExp('id="'+id+'"','g'))].length,1);
 assert.match(html,/accept="\.json,\.pdf,\.csv,\.ofx,\.txt/);
-assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v11/);
+assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v12/);
 const start=js.indexOf('async function pfSmartKind('),end=js.indexOf("$('#pfAddFile').onclick=",start);
 assert.ok(start>=0&&end>start);
 const calls=[],ctx={toast:message=>calls.push(['message',message]),importLocalBackup:async f=>calls.push(['backup',f.name]),handleBankImport:async(f,kind)=>calls.push(['bank',f.name,kind]),render:()=>calls.push(['render']),page:'home'};
@@ -37,3 +37,15 @@ assert.equal((await ctx.parseBankFile(file('extrato.csv',examples[3][1]))).trans
 assert.equal((await ctx.parseBankFile(file('contracheque.txt','%PDF-1.7\n'))).payroll.test,true);
 await assert.rejects(()=>ctx.parseBankFile(file('falso.pdf','texto qualquer')),/Formato não suportado/);
 console.log('SIA: assinatura real, documentos renomeados, roteamento aos leitores e rejeição de conteúdo incompatível aprovados.');
+
+for(const bytes of [[255,216,255,0],[137,80,78,71,13,10,26,10]]){
+ const photo=file('imagem.txt',new Uint8Array(bytes));assert.equal(await ctx.pfSmartKind(photo),'image');
+ await ctx.pfSmartImport(photo);assert.deepEqual(calls.at(-1),['bank','imagem.txt','image']);
+}
+ctx.pfIsBP=()=>false;ctx.pfBpText=v=>v.toUpperCase();ctx.extractImage=async()=>['COMPROVANTE FICTICIO','TOTAL 92,00'];
+ctx.parseBBPdf=()=>{throw Error('Documento genérico não é fatura');};
+const generic=await ctx.parseBankFile(file('imagem.png',new Uint8Array([137,80,78,71,13,10,26,10])),'image');
+assert.deepEqual([...generic.documentLines],['COMPROVANTE FICTICIO','TOTAL 92,00']);assert.equal(generic.transactions.length,0);
+ctx.extractPdfLines=async()=>['COMPROVANTE FICTICIO','TOTAL 92,00'];
+assert.equal((await ctx.parseBankFile(file('doc.pdf','%PDF-1.4'),'pdf')).transactions.length,0);
+console.log('OCR: assinatura JPEG/PNG e documentos genéricos não tratados como faturas.');
