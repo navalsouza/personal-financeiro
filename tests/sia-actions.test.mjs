@@ -49,3 +49,28 @@ assert.deepEqual([...generic.documentLines],['COMPROVANTE FICTICIO','TOTAL 92,00
 ctx.extractPdfLines=async()=>['COMPROVANTE FICTICIO','TOTAL 92,00'];
 assert.equal((await ctx.parseBankFile(file('doc.pdf','%PDF-1.4'),'pdf')).transactions.length,0);
 console.log('OCR: assinatura JPEG/PNG e documentos genéricos não tratados como faturas.');
+
+{
+ const start=js.indexOf('function pfImportPlan('),end=js.indexOf('function reviewImport(',start);
+ const signatures=js.slice(js.indexOf('function txSig('),js.indexOf('function parseDelimited('));
+ const context={normalizeDesc:s=>String(s||'').replace(/\s+/g,' ').trim(),clone:x=>JSON.parse(JSON.stringify(x)),merchantKey:x=>x.toUpperCase(),TX_CATEGORIES:['Outros','Alimentação']};
+ vm.runInNewContext(signatures+'\n'+js.slice(start,end),context);
+ const tx={date:'2026-12-15',month:'2026-12',description:'Compra fictícia',source:'CSV',value:25,category:'Outros',kind:'purchase',countAsExpense:true};
+ const existing={transactions:[{...tx,id:'old'}],categoryRules:[],importHistory:[]};
+ const before=JSON.stringify(existing);
+ const plan=context.pfImportPlan([tx,{...tx},{...tx,source:'OFX'},{...tx,description:'Outra compra'}],existing.transactions);
+ assert.deepEqual(Array.from(plan,x=>x.status),['same','new','other','new']);
+ assert.deepEqual(Array.from(plan,x=>x.selected),[false,true,false,true]);
+ assert.deepEqual(Array.from(context.pfImportPlan([tx,tx],[]),x=>x.status),['new','new']);
+ let id=0;const next=context.pfApplyImport(existing,plan,[{index:1,category:'Alimentação'},{index:3,category:'Outros'}],'ficticio.csv','CSV','batch','2026-12-17T12:00:00Z',()=>String(++id));
+ assert.equal(next.transactions.length,3);assert.equal(next.transactions[0].id,'old');assert.equal(next.categoryRules.length,1);assert.equal(next.categoryRules[0].category,'Alimentação');
+ assert.equal(next.importHistory[0].duplicates,2);assert.equal(next.importHistory[0].imported,2);assert.equal(JSON.stringify(existing),before);
+ assert.throws(()=>context.pfApplyImport(existing,plan,[],'x','CSV','b','t',()=> '1'),/Selecione/);
+ assert.throws(()=>context.pfApplyImport(existing,plan,[{index:1,category:'Outros'},{index:1,category:'Outros'}],'x','CSV','b','t',()=> '1'),/Seleção inválida/);
+ assert.throws(()=>context.pfApplyImport(existing,plan,[{index:0,category:'Inválida'}],'x','CSV','b','t',()=> '1'),/Seleção inválida/);
+ const repeat=context.pfImportPlan([tx,tx],next.transactions);assert.deepEqual(Array.from(repeat,x=>x.selected),[false,false]);
+ assert.match(js,/pfBeforeReplace\(before\);pfWriteLocal\(next\);state=next;closeModal\(\);page='importer'/);
+ assert.match(js,/Confirma que os selecionados são movimentos distintos/);
+ assert.match(js,/class="import-preview" style="white-space:pre-wrap;overflow:auto"/);
+ console.log('Importação: coincidências por ocorrência, outras fontes, seleção explícita, aprendizado somente da correção e preservação dos dados anteriores.');
+}
