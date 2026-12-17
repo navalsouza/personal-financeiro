@@ -1,0 +1,22 @@
+name: Verificações do Financeiro
+on:
+  pull_request:
+  push:
+    branches: [main, sia-financeiro-acoes]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Testar menu SIA
+        run: node tests/sia-actions.test.mjs
+      - name: Verificar sintaxe
+        run: |
+          node --check real/app-v17.js
+          node --check real/sw.js
+          node --check real/install-v1.js
