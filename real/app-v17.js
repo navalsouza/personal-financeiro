@@ -557,7 +557,7 @@ function action(a){
 }
 
 $('#modalBackdrop').onclick=e=>{if(e.target===$('#modalBackdrop'))closeModal()};
-$('#importFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{
+async function importLocalBackup(f){if(!f)return;try{
  if(location.origin!=='https://personal-financeiro.pages.dev')throw Error('Importe apenas no endereço oficial.');
  if(f.size>5*1024*1024)throw Error('Arquivo maior que 5 MB. O conteúdo original foi preservado.');
  const parsed=JSON.parse(await f.text()),next=pfValidateBackup(parsed),raw=JSON.stringify(state);
@@ -566,7 +566,23 @@ $('#importFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';
  if(!confirm('Conferência do backup original:\n'+counts+'\n\nContinuar?'))return;
  if(!confirm('Importar seu backup financeiro real somente neste navegador? A cópia local atual será preservada. Nada será enviado ao Drive.'))return;
  pfCloud.pauseForImport();pfBeforeReplace(raw);pfWriteLocal(next);state=next;render();toast('Dados reais importados localmente. Backup anterior preservado.');
- }catch(err){alert('Importação bloqueada: '+err.message)}};
+ }catch(err){alert('Importação bloqueada: '+err.message)}}
+$('#importFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)void importLocalBackup(f)};
+function pfSmartKind(name){const ext=String(name||'').toLowerCase().split('.').pop();if(ext==='json')return 'backup';if(['pdf','csv','ofx'].includes(ext))return 'bank';return 'unknown'}
+let pfSmartBusy=false;
+async function pfSmartImport(file){
+ if(!file||pfSmartBusy)return;
+ const kind=pfSmartKind(file.name);
+ if(kind==='unknown'){toast('Formato não reconhecido. Use PDF, CSV, OFX ou backup JSON.');return;}
+ pfSmartBusy=true;
+ try{
+  if(kind==='backup')await importLocalBackup(file);
+  else{page='importer';render();await handleBankImport(file);}
+ }finally{pfSmartBusy=false;}
+}
+$('#pfAddFile').onclick=()=>{$('#pfActions').open=false;$('#pfSmartFile').click()};
+$('#pfSmartFile').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)void pfSmartImport(file)};
+for(const button of $('#pfActions').querySelectorAll('[data-action],[data-page]'))button.addEventListener('click',()=>{$('#pfActions').open=false});
 
 const pfCloud=(()=>{
  const scope='https://www.googleapis.com/auth/drive.file', marker='pf-real-snapshot-v1', api='https://www.googleapis.com/drive/v3', origin='https://personal-financeiro.pages.dev';
