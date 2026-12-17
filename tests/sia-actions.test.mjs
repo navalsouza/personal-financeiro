@@ -6,7 +6,7 @@ const js=readFileSync(new URL('../real/app-v17.js',import.meta.url),'utf8');
 const sw=readFileSync(new URL('../real/sw.js',import.meta.url),'utf8');
 for(const id of ['pfActions','pfAddFile','pfSmartFile','importFile','pfGoogleHome'])assert.equal([...html.matchAll(new RegExp('id="'+id+'"','g'))].length,1);
 assert.match(html,/accept="\.json,\.pdf,\.csv,\.ofx,\.txt/);
-assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v16/);
+assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v17/);
 const start=js.indexOf('async function pfSmartKind('),end=js.indexOf("$('#pfAddFile').onclick=",start);
 assert.ok(start>=0&&end>start);
 const calls=[],ctx={toast:message=>calls.push(['message',message]),importLocalBackup:async f=>calls.push(['backup',f.name]),handleBankImport:async(f,kind)=>calls.push(['bank',f.name,kind]),render:()=>calls.push(['render']),page:'home'};
@@ -156,4 +156,33 @@ console.log('OCR: assinatura JPEG/PNG e documentos genéricos não tratados como
  assert.equal(local.pfPersisted,stored);
  stored='changed';assert.throws(()=>local.pfWriteLocal({}),/Outra aba/);
  console.log('Sincronização: cadeia única, bifurcações, ciclos, raízes e versões incompletas; confirmação local e proteção contra alterações externas.');
+}
+
+{
+ const a=js.indexOf('function pfWriteLocal('),b=js.indexOf('function pfBeforeReplace(',a);
+ const raw=JSON.stringify({incomeSources:[{id:'ficticio',expected:100}],profile:{name:'Teste'},transactions:[]});
+ const normalized={...JSON.parse(raw),centralSummaries:[]};
+ const values=new Map([['test',raw],['test.cloudBase','reference-ficticia']]);
+ const c={KEY:'test',pfLoadError:false,pfPersisted:raw,state:normalized,localStorage:{getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)},pfValidateBackup:x=>({...x,centralSummaries:x.centralSummaries||[]})};
+ vm.runInNewContext(js.slice(a,b),c);
+ assert.equal(c.pfLocalCheck().status,'format');
+ assert.equal(values.get('test'),raw);
+ c.pfSaveLocalFormat();
+ assert.equal(values.get('test.beforeLocalFormat'),raw);
+ assert.equal(values.get('test'),JSON.stringify(normalized));
+ assert.equal(values.get('test.cloudBase'),'reference-ficticia');
+ assert.equal(c.pfLocalCheck().status,'ready');
+ assert.throws(()=>c.pfSaveLocalFormat(),/conferido/);
+ values.set('test',raw);c.pfPersisted=raw;c.state={...normalized,transactions:[{id:'new'}]};
+ assert.equal(c.pfLocalCheck().status,'different');
+ assert.throws(()=>c.pfSaveLocalFormat(),/diferenças/);
+ c.state=normalized;values.set('test.beforeLocalFormat','older-original');
+ assert.throws(()=>c.pfSaveLocalFormat(),/cópia de formato anterior/);
+ assert.equal(values.get('test'),raw);
+ values.set('test','other');assert.equal(c.pfLocalCheck().status,'changed');
+ values.delete('test');c.pfPersisted=null;assert.equal(c.pfLocalCheck().status,'empty');
+ c.pfLoadError=true;assert.equal(c.pfLocalCheck().status,'blocked');
+ assert.match(js,/data-action="pf-local-format"/);
+ assert.match(js,/if\(await hash\(raw\)!==b.hash\)throw Error/);
+ console.log('Conferência local: adaptação de formato com cópia original, divergências bloqueadas, referência remota intacta.');
 }
