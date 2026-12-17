@@ -6,7 +6,7 @@ const js=readFileSync(new URL('../real/app-v17.js',import.meta.url),'utf8');
 const sw=readFileSync(new URL('../real/sw.js',import.meta.url),'utf8');
 for(const id of ['pfActions','pfAddFile','pfSmartFile','importFile','pfGoogleHome'])assert.equal([...html.matchAll(new RegExp('id="'+id+'"','g'))].length,1);
 assert.match(html,/accept="\.json,\.pdf,\.csv,\.ofx,\.txt/);
-assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v15/);
+assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v16/);
 const start=js.indexOf('async function pfSmartKind('),end=js.indexOf("$('#pfAddFile').onclick=",start);
 assert.ok(start>=0&&end>start);
 const calls=[],ctx={toast:message=>calls.push(['message',message]),importLocalBackup:async f=>calls.push(['backup',f.name]),handleBankImport:async(f,kind)=>calls.push(['bank',f.name,kind]),render:()=>calls.push(['render']),page:'home'};
@@ -127,4 +127,33 @@ console.log('OCR: assinatura JPEG/PNG e documentos genéricos não tratados como
  assert.equal(await ctx.pfSmartKind(doc),'central');
  await ctx.pfSmartImport(doc);assert.deepEqual(calls.at(-1),['central','2026-12']);
  console.log('Resumo Central: importação separada da renda, cobertura desconhecida, proteção contra versões antigas e validação dos totais.');
+}
+
+{
+ const start=js.indexOf('function pfVersionHead('),end=js.indexOf('const pfCloud=(()=>',start);
+ assert.ok(start>=0&&end>start);
+ const c={};vm.runInNewContext(js.slice(start,end),c);
+ const node=(id,parent)=>({id,name:'PF-SNAPSHOT-REAL-'+id+'.json',createdTime:'2026-12-17T12:00:00Z',appProperties:{aplicativo:'pf-real-snapshot-v1',parent,nonce:id}});
+ const a=node('a','root'),b=node('b','a'),d=node('d','b');
+ assert.equal(c.pfVersionHead([]),null);
+ assert.equal(c.pfVersionHead([d,a,b]).id,'d');
+ assert.equal(c.pfVersionHead([a,b,node('c','a')]),null);
+ assert.equal(c.pfVersionHead([a,node('c','root')]),null);
+ assert.equal(c.pfVersionHead([a,b,node('c','e'),node('e','c')]),null);
+ assert.equal(c.pfVersionHead([node('c','e'),node('e','c')]),null);
+ assert.throws(()=>c.pfVersionHead([a,node('c','missing')]),/incompleto/);
+ assert.throws(()=>c.pfVersionHead([a,a]),/incompatível/);
+ assert.throws(()=>c.pfVersionHead([node('root','root')]),/incompatível/);
+ assert.throws(()=>c.pfVersionHead([{...a,appProperties:{...a.appProperties,nonce:''}}]),/incompatível/);
+ assert.match(js,/head=pfVersionHead\(all\)/);
+ const write=js.slice(js.indexOf('function pfWriteLocal('),js.indexOf('function pfBeforeReplace('));
+ let stored='old',ignore=false;
+ const local={KEY:'test',pfLoadError:false,pfPersisted:'old',localStorage:{getItem:()=>stored,setItem:(k,v)=>{if(!ignore)stored=v}}};
+ vm.runInNewContext(write,local);
+ local.pfWriteLocal({synthetic:true});
+ assert.equal(stored,'{"synthetic":true}');assert.equal(local.pfPersisted,stored);
+ ignore=true;assert.throws(()=>local.pfWriteLocal({synthetic:false}),/não confirmado/);
+ assert.equal(local.pfPersisted,stored);
+ stored='changed';assert.throws(()=>local.pfWriteLocal({}),/Outra aba/);
+ console.log('Sincronização: cadeia única, bifurcações, ciclos, raízes e versões incompletas; confirmação local e proteção contra alterações externas.');
 }
