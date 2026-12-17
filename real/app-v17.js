@@ -34,6 +34,7 @@ const defaultState={
   habits:{tracking:false,onTime:false,budget:false,contribution:false,consistent:false},
   settings:{emergencyMonths:6,barracaUrl:'',barracaEnabled:false,barracaUseWithdrawal:false,driveUrl:'',driveEnabled:false,driveAutoSync:true,lastDriveSync:'',businessAutoSync:true,businessDiscountMode:'compras'},
   businessData:{month:'',barracaProfit:0,barracaRevenue:0,barracaEmployees:0,barracaExpenses:0,stockPurchases:0,stockConsumption:0,stockReimbursable:0,adjustedProfit:0,lastSync:''},
+  centralSummaries:[],
   history:[]
 };
 
@@ -80,6 +81,7 @@ function pfValidateBackup(raw){
  }
  check(raw);
  if(raw.payrollRecords!==undefined&&(!Array.isArray(raw.payrollRecords)||raw.payrollRecords.some(b=>!b||typeof b.month!=='string'||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(b.month)||!Array.isArray(b.rows)||![b.gross,b.deductions,b.net].every(Number.isSafeInteger)||b.rows.some(r=>!r||typeof r.label!=='string'||![r.pay,r.ded].every(Number.isSafeInteger)))))throw Error('Histórico de BP inválido.');
+ if(raw.centralSummaries!==undefined){if(!Array.isArray(raw.centralSummaries)||raw.centralSummaries.length>1200)throw Error('Histórico de resumos inválido.');const months=new Set();for(const x of raw.centralSummaries){pfValidateCentral(x);if(months.has(x.month))throw Error('Resumo mensal duplicado.');months.add(x.month)}}
  const next=migrate(raw);
  // Keep endpoint configuration from the old backup, but never activate old API calls.
  next.settings.driveEnabled=false;next.settings.driveAutoSync=false;next.settings.barracaEnabled=false;next.settings.businessAutoSync=false;
@@ -262,7 +264,7 @@ function render(){
  $('#pageTitle').textContent=titles[page][0];$('#pageSubtitle').textContent=titles[page][1];pfRenderHtml($('#content'),views[page]());bind();pfCloud.refresh();
 }
 function card(t,b,span=4){return `<div class="card span-${span}"><div class="muted mini">${t}</div>${b}</div>`}
-function home(){const s=score(),free=cashflow(),m=monthsReserve(),bd=state.businessData||{};return `<div class="grid">${card('Score financeiro',`<div class="hero"><div class="score-ring" style="--score:${s}"><strong>${s}</strong></div><div><h2>${level(s)}</h2><p class="muted">Seu retrato financeiro atual.</p></div></div>`,6)}${card('Renda de planejamento',`<div class="kpi">${money(planningIncome())}</div><p class="muted">Fixa + parcela conservadora das rendas variáveis.</p>`,3)}${card('Livre no mês',`<div class="kpi ${free<0?'bad':'good'}">${money(free)}</div><p class="muted">Após despesas, dívidas, assinaturas e provisões.</p>`,3)}${card('Reserva',`<div class="kpi">${m.toFixed(1)} meses</div><div class="progress"><span style="width:${Math.min(100,m/(state.settings.emergencyMonths||6)*100)}%"></span></div>`,3)}${card('Patrimônio líquido',`<div class="kpi">${money(netWorth())}</div><p class="muted">Ativos e investimentos menos dívidas.</p>`,3)}${card('Pode gastar hoje',`<div class="kpi">${money(Math.max(0,free/30))}</div><p class="muted">Estimativa simples baseada no saldo livre mensal.</p>`,3)}${card('Próxima prioridade',`<div class="kpi" style="font-size:20px">${recommendation().title}</div><p>${recommendation().text}</p><button class="primary" data-page="personal">Ver plano</button>`,3)}${bd.lastSync?card('Faturamento da Barraca',`<div class="kpi">${money(bd.barracaRevenue)}</div><p class="muted">Total vendido no mês antes de funcionários, despesas e estoque.</p>`,4):''}${bd.lastSync?card('Barraca após estoque',`<div class="kpi">${money(bd.adjustedProfit)}</div><p class="muted">Lucro antes do estoque ${money(bd.barracaProfit)} − ${state.settings.businessDiscountMode==='consumo'?'consumo':'compras'} ${money(state.settings.businessDiscountMode==='consumo'?bd.stockConsumption:bd.stockPurchases)}.</p>`,4):''}${bd.lastSync?card('Compras de estoque no mês',`<div class="kpi">${money(bd.stockPurchases)}</div><p class="muted">Entradas de estoque pagas no mês, sem estoque inicial.</p>`,4):''}${bd.lastSync?card('Última integração',`<div class="kpi" style="font-size:18px">${new Date(bd.lastSync).toLocaleString('pt-BR')}</div><button class="ghost" data-action="sync-business">Atualizar agora</button>`,4):''}${card('Visão rápida',quickTable(),12)}</div>`}
+function home(){const s=score(),free=cashflow(),m=monthsReserve(),bd=state.businessData||{};return `<div class="grid">${card('Score financeiro',`<div class="hero"><div class="score-ring" style="--score:${s}"><strong>${s}</strong></div><div><h2>${level(s)}</h2><p class="muted">Seu retrato financeiro atual.</p></div></div>`,6)}${card('Renda de planejamento',`<div class="kpi">${money(planningIncome())}</div><p class="muted">Fixa + parcela conservadora das rendas variáveis.</p>`,3)}${card('Livre no mês',`<div class="kpi ${free<0?'bad':'good'}">${money(free)}</div><p class="muted">Após despesas, dívidas, assinaturas e provisões.</p>`,3)}${card('Reserva',`<div class="kpi">${m.toFixed(1)} meses</div><div class="progress"><span style="width:${Math.min(100,m/(state.settings.emergencyMonths||6)*100)}%"></span></div>`,3)}${card('Patrimônio líquido',`<div class="kpi">${money(netWorth())}</div><p class="muted">Ativos e investimentos menos dívidas.</p>`,3)}${card('Pode gastar hoje',`<div class="kpi">${money(Math.max(0,free/30))}</div><p class="muted">Estimativa simples baseada no saldo livre mensal.</p>`,3)}${card('Próxima prioridade',`<div class="kpi" style="font-size:20px">${recommendation().title}</div><p>${recommendation().text}</p><button class="primary" data-page="personal">Ver plano</button>`,3)}${bd.lastSync?card('Faturamento da Barraca',`<div class="kpi">${money(bd.barracaRevenue)}</div><p class="muted">Total vendido no mês antes de funcionários, despesas e estoque.</p>`,4):''}${bd.lastSync?card('Barraca após estoque',`<div class="kpi">${money(bd.adjustedProfit)}</div><p class="muted">Lucro antes do estoque ${money(bd.barracaProfit)} − ${state.settings.businessDiscountMode==='consumo'?'consumo':'compras'} ${money(state.settings.businessDiscountMode==='consumo'?bd.stockConsumption:bd.stockPurchases)}.</p>`,4):''}${bd.lastSync?card('Compras de estoque no mês',`<div class="kpi">${money(bd.stockPurchases)}</div><p class="muted">Entradas de estoque pagas no mês, sem estoque inicial.</p>`,4):''}${bd.lastSync?card('Última integração',`<div class="kpi" style="font-size:18px">${new Date(bd.lastSync).toLocaleString('pt-BR')}</div><button class="ghost" data-action="sync-business">Atualizar agora</button>`,4):''}${pfCentralCard()}${card('Visão rápida',quickTable(),12)}</div>`}
 function quickTable(){const bd=state.businessData||{};return `<table><tr><th>Indicador</th><th>Atual</th><th>Leitura</th></tr><tr><td>Renda base fixa</td><td>${money(incomeBase())}</td><td>Fontes fixas</td></tr><tr><td>Renda variável conservadora</td><td>${money(variableAverage())}</td><td>Barraca já ajustada pelo gasto de estoque</td></tr>${bd.lastSync?`<tr><td>Faturamento da Barraca</td><td><strong>${money(bd.barracaRevenue)}</strong></td><td>Total vendido no mês</td></tr><tr><td>Lucro Barraca antes do estoque</td><td>${money(bd.barracaProfit)}</td><td>Controle da Barraca</td></tr><tr><td>(−) Abatimento do estoque</td><td>${money(state.settings.businessDiscountMode==='consumo'?bd.stockConsumption:bd.stockPurchases)}</td><td>Modo: ${state.settings.businessDiscountMode==='consumo'?'consumo da Barraca':'compras do mês'}</td></tr><tr><td>Resultado Barraca após estoque</td><td><strong>${money(bd.adjustedProfit)}</strong></td><td>Valor usado pelo Personal</td></tr>`:''}<tr><td>Recebido neste mês</td><td>${money(receivedIncome())}</td><td>Lançamentos efetivos</td></tr><tr><td>Despesas planejadas</td><td>${money(expenses())}</td><td>${pct(expenses()/(planningIncome()||1)*100)} da renda planejada</td></tr><tr><td>Gastos importados no mês</td><td>${money(actualSpending())}</td><td>Faturas/extratos confirmados</td></tr><tr><td>Dívidas</td><td>${money(debts())}</td><td>${money(debtPayment())}/mês</td></tr><tr><td>Reserva</td><td>${money(reserve())}</td><td>${monthsReserve().toFixed(1)} meses</td></tr></table>`}
 
 function income(){
@@ -660,13 +662,51 @@ async function importLocalBackup(f){if(!f)return;try{
  pfCloud.pauseForImport();pfBeforeReplace(raw);pfWriteLocal(next);state=next;render();toast('Dados reais importados localmente. Backup anterior preservado.');
  }catch(err){alert('Importação bloqueada: '+err.message)}}
 $('#importFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)void importLocalBackup(f)};
+function pfValidateCentral(x){
+ const fields=['format','month','exportedAt','sales','labor','expenses','cmv','purchases','operatingResult'];
+ if(!x||typeof x!=='object'||Array.isArray(x)||Object.keys(x).length!==fields.length||fields.some(k=>!Object.prototype.hasOwnProperty.call(x,k))||x.format!=='central-personal-summary-v1'||typeof x.month!=='string'||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(x.month)||typeof x.exportedAt!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(x.exportedAt)||!Number.isFinite(Date.parse(x.exportedAt)))throw Error('Resumo da Central inválido.');
+ const valid=v=>Number.isSafeInteger(v)&&Math.abs(v)<=1000000000000;
+ if(!valid(x.purchases)||x.purchases<0||['sales','labor','expenses','cmv'].some(k=>x[k]!==null&&(!valid(x[k])||x[k]<0))||x.operatingResult!==null&&!valid(x.operatingResult))throw Error('Valores do resumo inválidos.');
+ if(x.sales===null?(x.labor!==null||x.expenses!==null):(x.labor===null||x.expenses===null))throw Error('Cobertura de vendas inconsistente.');
+ if(x.sales===null||x.cmv===null){if(x.operatingResult!==null)throw Error('Resultado sem cobertura suficiente.');}
+ else if(x.operatingResult!==x.sales-x.labor-x.expenses-x.cmv)throw Error('Resultado não confere.');
+ return Object.fromEntries(fields.map(k=>[k,x[k]]));
+}
+function pfApplyCentral(previous,raw){
+ const summary=pfValidateCentral(raw),next=clone(previous),list=next.centralSummaries||(next.centralSummaries=[]);
+ const old=list.find(x=>x.month===summary.month);
+ if(old&&old.exportedAt>summary.exportedAt)throw Error('Existe um resumo mais recente desta competência.');
+ if(old&&old.exportedAt===summary.exportedAt){if(JSON.stringify(pfValidateCentral(old))!==JSON.stringify(summary))throw Error('Resumos conflitantes.');throw Error('Resumo já importado.');}
+ if(!old&&list.length>=1200)throw Error('Limite de resumos atingido.');
+ next.centralSummaries=list.filter(x=>x.month!==summary.month).concat(summary);
+ return next;
+}
+function pfCentralDetails(x){
+ const amount=v=>v===null?'Não comprovado':money(v/100);
+ return '<p><strong>Competência: '+pfDisplayMonth(x.month)+'</strong></p><table><tr><td>Faturamento</td><td>'+amount(x.sales)+'</td></tr><tr><td>Funcionários</td><td>'+amount(x.labor)+'</td></tr><tr><td>Despesas</td><td>'+amount(x.expenses)+'</td></tr><tr><td>CMV</td><td>'+amount(x.cmv)+'</td></tr><tr><td>Resultado operacional</td><td><strong>'+amount(x.operatingResult)+'</strong></td></tr><tr><td>Compras (separadas do CMV)</td><td>'+amount(x.purchases)+'</td></tr></table><p class="muted">Arquivo exportado em '+pfBpEscape(new Date(x.exportedAt).toLocaleString('pt-BR'))+'. Resumo informativo, não comprova retirada ou recebimento pessoal nem atualidade das fontes.</p>';
+}
+function pfCentralCard(){
+ const x=(state.centralSummaries||[]).find(x=>x.month===monthKey());
+ return card('Central Financeira — resumo empresarial',x?pfCentralDetails(pfValidateCentral(x)):'<p class="muted">Exporte o resumo mensal na Central e adicione pelo botão +. Não altera a renda pessoal.</p>',12);
+}
+function pfReviewCentral(raw){
+ const x=pfValidateCentral(raw),before=JSON.stringify(state);
+ pfApplyCentral(state,x);
+ openModal('<div class="row between"><h3>Conferir resumo da Central</h3><button class="ghost" id="centralClose">Fechar</button></div>'+pfCentralDetails(x)+'<p class="muted">Salvar somente o resumo informativo da competência. Receitas, despesas, renda planejada e recebimentos pessoais permanecerão intactos.</p><button class="primary" id="centralConfirm">Salvar resumo</button>');
+ $('#centralClose').onclick=closeModal;
+ $('#centralConfirm').onclick=()=>{try{
+  if(JSON.stringify(state)!==before)throw Error('Dados alterados durante a revisão. Abra novamente o resumo.');
+  const next=pfApplyCentral(state,x);
+  pfBeforeReplace(before);pfWriteLocal(next);state=next;closeModal();page='home';render();pfCloud.changed();toast('Resumo empresarial salvo.');
+ }catch(e){alert('Importação bloqueada: '+e.message)}};
+}
 async function pfSmartKind(file){
  const signature=new Uint8Array(await file.slice(0,16).arrayBuffer());
  if((signature.length>=3&&signature[0]===255&&signature[1]===216&&signature[2]===255)||(signature.length>=8&&[137,80,78,71,13,10,26,10].every((v,i)=>signature[i]===v)))return 'image';
  const prefix=await file.slice(0,65536).text();
  if(/^%PDF-\d\.\d/.test(prefix.slice(0,16)))return 'pdf';
  const head=prefix.trimStart();
- if(head.startsWith('{'))return 'backup';
+ if(head.startsWith('{')){if(file.size<=65536){try{if(JSON.parse(head)?.format==='central-personal-summary-v1')return 'central'}catch{}}return 'backup';}
  if(/^(?:OFXHEADER\s*:|<OFX(?:\s|>)|<\?xml\b)/i.test(head)&&/<OFX(?:\s|>)/i.test(head))return 'ofx';
  const first=head.split(/\r?\n/,1)[0];
  for(const [sep,kind] of [[';','csv-semicolon'],[',','csv-comma']]){
@@ -682,7 +722,8 @@ async function pfSmartImport(file){
  try{
   const kind=await pfSmartKind(file);
   if(kind==='unknown'){toast('Conteúdo não reconhecido. Use PDF, JPEG, PNG, CSV, OFX ou backup JSON.');return;}
-  if(kind==='backup')await importLocalBackup(file);
+  if(kind==='central')pfReviewCentral(JSON.parse(await file.text()));
+  else if(kind==='backup')await importLocalBackup(file);
   else{page='importer';render();await handleBankImport(file,kind);}
  }catch(err){toast('Não foi possível identificar o arquivo: '+err.message);}
  finally{pfSmartBusy=false;}
