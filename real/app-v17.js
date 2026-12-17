@@ -492,10 +492,51 @@ function pfReviewBP(b){
 }
 
 async function parseBankFile(file,kind){kind=kind||await pfSmartKind(file);if(kind==='ofx')return{format:'OFX',transactions:parseOFX(await file.text()),meta:{}};if(kind==='csv-semicolon'||kind==='csv-comma'){const txt=await file.text(),sep=kind==='csv-semicolon'?';':',';return{format:'CSV',transactions:parseDelimited(txt,sep),meta:{}}}if(kind==='pdf'||kind==='image'){const lines=kind==='image'?await extractImage(file):await extractPdfLines(file);if(pfIsBP(lines))return {format:'BP Marinha',payroll:pfParseBP(lines)};const quality=lines.join(' ').replace(/[^A-Za-zÀ-ÿ0-9]/g,'').length/(Math.max(1,lines.join(' ').length));if(quality<.25)throw new Error('O PDF possui uma camada de texto pouco legível para importação automática. Tente exportar a mesma movimentação em CSV/OFX, ou use outro modelo de PDF do banco.');const identifiedBank=/\b(?:BANCO DO BRASIL|OUROCARD)\b/.test(pfBpText(lines.join(' ')));const r=identifiedBank&&kind==='pdf'?parseBBPdf(lines):{transactions:[]};if(!r.transactions.length)return{format:'Documento para conferência',transactions:[],documentLines:lines};return{format:'PDF Banco do Brasil/Ourocard',...r}}throw new Error('Formato não suportado.')}
-function reviewImport(parsed,file){const all=parsed.transactions||[],existing=new Set((state.transactions||[]).map(txSig));const fresh=all.filter(x=>!existing.has(txSig(x))),dups=all.length-fresh.length;const spend=fresh.filter(x=>x.countAsExpense!==false).reduce((a,x)=>a+x.value,0);openModal(`<div class="row between"><h3>Revisar importação</h3><button class="ghost" data-action="close">Fechar</button></div><p><strong>${pfBpEscape(file.name)}</strong></p><div class="grid"><div class="card span-4"><div class="muted mini">Encontrados</div><div class="kpi">${all.length}</div></div><div class="card span-4"><div class="muted mini">Novos</div><div class="kpi">${fresh.length}</div></div><div class="card span-4"><div class="muted mini">Gastos novos</div><div class="kpi">${money(spend)}</div></div></div><p class="muted">${dups} lançamento(s) já existente(s) serão ignorados. Pagamentos de fatura não são contados como nova despesa.</p><div class="import-preview"><table><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Tipo</th><th>Valor</th></tr>${fresh.map((x,i)=>`<tr><td>${pfBpEscape(x.date)}</td><td>${pfBpEscape(x.description)}</td><td><select class="imp-cat" data-i="${i}">${TX_CATEGORIES.map(c=>`<option ${c===x.category?'selected':''}>${c}</option>`).join('')}</select></td><td>${x.kind}</td><td>${money(x.value)}</td></tr>`).join('')}</table></div><button class="primary" id="confirmBankImport">Confirmar importação</button>`);$('#confirmBankImport').onclick=()=>{document.querySelectorAll('.imp-cat').forEach(sel=>{if(fresh[+sel.dataset.i]){fresh[+sel.dataset.i].category=sel.value;learnCategory(fresh[+sel.dataset.i].description,sel.value)}});const batchId=uid();fresh.forEach(x=>{x.id=uid();x.importedAt=new Date().toISOString();x.file=file.name;x.importBatchId=batchId});state.transactions.push(...fresh);state.importHistory.push({id:batchId,at:new Date().toISOString(),file:file.name,format:parsed.format,imported:fresh.length,duplicates:dups});closeModal();save();toast(`${fresh.length} lançamentos importados`);page='importer';render()}}
+// Compare matching occurrences, not just the presence of a signature.
+function pfImportPlan(incoming,existing){
+ const exact=new Map(),other=new Map(),key=x=>JSON.stringify([x.date||'',normalizeDesc(x.description).toUpperCase(),Number(x.value||0).toFixed(2),x.kind||'']);
+ for(const x of existing){const sig=txSig(x);exact.set(sig,(exact.get(sig)||0)+1);const k=key(x);if(!other.has(k))other.set(k,new Set());other.get(k).add(x.source||'')}
+ return incoming.map((tx,index)=>{
+  const sig=txSig(tx),count=exact.get(sig)||0;
+  if(count){exact.set(sig,count-1);return{tx,index,status:'same',selected:false}}
+  if([...(other.get(key(tx))||[])].some(source=>source!==(tx.source||'')))return{tx,index,status:'other',selected:false};
+  return{tx,index,status:'new',selected:true};
+ });
+}
+function pfApplyImport(previous,plan,choices,fileName,format,batchId,at,makeId){
+ const next=clone(previous),picked=new Set();
+ for(const choice of choices){
+  const i=choice.index,item=plan[i];
+  if(!Number.isInteger(i)||!item||picked.has(i)||!TX_CATEGORIES.includes(choice.category))throw Error('Seleção inválida.');
+  picked.add(i);
+  const x={...item.tx,category:choice.category,id:makeId(),importedAt:at,file:fileName,importBatchId:batchId};
+  next.transactions.push(x);
+  if(choice.category!==item.tx.category){const key=merchantKey(x.description);if(key){const rule=next.categoryRules.find(r=>r.key===key);if(rule){rule.category=x.category;rule.updatedAt=at}else next.categoryRules.push({id:makeId(),key,category:x.category,example:x.description,updatedAt:at})}}
+ }
+ if(!picked.size)throw Error('Selecione pelo menos um lançamento.');
+ next.importHistory.push({id:batchId,at,file:fileName,format,imported:picked.size,duplicates:plan.filter(r=>r.status!=='new'&&!picked.has(r.index)).length});
+ return next;
+}
+function reviewImport(parsed,file){
+ const before=JSON.stringify(state),plan=pfImportPlan(parsed.transactions||[],state.transactions||[]),suspects=plan.filter(r=>!r.selected).length;
+ const status={same:'Coincide com registro existente',other:'Possível duplicidade em outra origem',new:'Novo'};
+ openModal('<div class="row between"><h3>Revisar importação</h3><button class="ghost" id="bankReviewClose">Fechar</button></div><p><strong>'+pfBpEscape(file.name)+'</strong></p><p class="muted">'+plan.length+' encontrados; '+suspects+' coincidências desmarcadas. Confira se são compras distintas. Nenhum registro antigo será excluído. Pagamentos de fatura não são contados como novas despesas.</p><div id="bankReviewTotals" role="status"></div><div class="import-preview"><table><tr><th>Incluir</th><th>Data</th><th>Descrição</th><th>Conferência</th><th>Categoria</th><th>Tipo</th><th>Valor</th></tr>'+plan.map(({tx:x,index:i,status:k,selected})=>'<tr><td><input class="imp-pick" data-i="'+i+'" type="checkbox" '+(selected?'checked':'')+' aria-label="Incluir lançamento '+(i+1)+'"></td><td>'+pfBpEscape(x.date)+'</td><td>'+pfBpEscape(x.description)+'</td><td>'+status[k]+'</td><td><select class="imp-cat" data-i="'+i+'">'+TX_CATEGORIES.map(c=>'<option '+(c===x.category?'selected':'')+'>'+pfBpEscape(c)+'</option>').join('')+'</select></td><td>'+pfBpEscape(txKindLabel(x.kind))+'</td><td>'+money(x.value)+'</td></tr>').join('')+'</table></div><button class="primary" id="confirmBankImport">Confirmar selecionados</button>');
+ const picks=()=>Array.from(document.querySelectorAll('.imp-pick')).filter(x=>x.checked).map(x=>Number(x.dataset.i));
+ function totals(){const ids=picks(),spend=ids.reduce((n,i)=>n+(plan[i].tx.countAsExpense!==false?plan[i].tx.value:0),0);$('#bankReviewTotals').textContent=ids.length+' selecionados · Despesas: '+money(spend);$('#confirmBankImport').disabled=!ids.length}
+ document.querySelectorAll('.imp-pick').forEach(x=>x.onchange=totals);totals();$('#bankReviewClose').onclick=closeModal;
+ $('#confirmBankImport').onclick=()=>{
+  try{
+   if(JSON.stringify(state)!==before)throw Error('Dados alterados durante a revisão. Abra novamente o arquivo.');
+   const ids=picks(),categories=Array.from(document.querySelectorAll('.imp-cat')),choices=ids.map(i=>({index:i,category:categories.find(x=>Number(x.dataset.i)===i)?.value}));
+   if(ids.some(i=>plan[i].status!=='new')&&!confirm('Há lançamentos semelhantes já registrados. Confirma que os selecionados são movimentos distintos?'))return;
+   const next=pfApplyImport(state,plan,choices,file.name,parsed.format,uid(),new Date().toISOString(),uid);
+   pfBeforeReplace(before);pfWriteLocal(next);state=next;closeModal();page='importer';render();pfCloud.changed();toast(ids.length+' lançamentos importados.');
+  }catch(e){alert('Importação bloqueada: '+e.message)}
+ };
+}
 function pfReviewDocument(lines,file){
  const text=lines.join('\n');
- openModal('<div class="row between"><h3>Conferir documento</h3><button class="ghost" data-action="close">Fechar</button></div><p>'+pfBpEscape(file.name)+'</p><p class="muted">Texto reconhecido. Confira no original. Nenhum lançamento foi criado; não é possível determinar automaticamente se este documento representa despesa, receita ou transferência.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto">'+pfBpEscape(text)+'</pre><p class="muted">Use os registros manuais do aplicativo após conferir o documento.</p>');
+ openModal('<div class="row between"><h3>Conferir documento</h3><button class="ghost" data-action="close">Fechar</button></div><p>'+pfBpEscape(file.name)+'</p><p class="muted">Texto reconhecido. Confira no original. Nenhum lançamento foi criado; não é possível determinar automaticamente se este documento representa despesa, receita ou transferência.</p><div class="import-preview" style="white-space:pre-wrap;overflow:auto">'+pfBpEscape(text)+'</div><p class="muted">Use os registros manuais do aplicativo após conferir o documento.</p>');
 }
 async function handleBankImport(file,kind){const st=$('#importStatus');try{if(st)st.textContent='Lendo e analisando o arquivo...';const parsed=await parseBankFile(file,kind);if(parsed.payroll){if(st)st.textContent='BP reconhecido. Revise as rubricas.';return pfReviewBP(parsed.payroll)}if(parsed.documentLines){if(st)st.textContent='Documento reconhecido. Confira o texto.';return pfReviewDocument(parsed.documentLines,file)}if(parsed.transactions.length>2000)throw Error('Mais de 2.000 lançamentos. Divida o arquivo para revisar todos os registros.');if(!parsed.transactions.length)throw new Error('Nenhum lançamento foi reconhecido. Para este documento, tente CSV/OFX ou outro PDF do banco.');if(st)st.textContent='Arquivo lido. Revise antes de confirmar.';reviewImport(parsed,file)}catch(e){if(st)st.textContent='';alert(`Não foi possível importar.\n\n${e.message}`)}}
 
