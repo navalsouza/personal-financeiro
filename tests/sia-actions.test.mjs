@@ -6,7 +6,7 @@ const js=readFileSync(new URL('../real/app-v17.js',import.meta.url),'utf8');
 const sw=readFileSync(new URL('../real/sw.js',import.meta.url),'utf8');
 for(const id of ['pfActions','pfAddFile','pfSmartFile','importFile','pfGoogleHome'])assert.equal([...html.matchAll(new RegExp('id="'+id+'"','g'))].length,1);
 assert.match(html,/accept="\.json,\.pdf,\.csv,\.ofx,\.txt/);
-assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v13/);
+assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v14/);
 const start=js.indexOf('async function pfSmartKind('),end=js.indexOf("$('#pfAddFile').onclick=",start);
 assert.ok(start>=0&&end>start);
 const calls=[],ctx={toast:message=>calls.push(['message',message]),importLocalBackup:async f=>calls.push(['backup',f.name]),handleBankImport:async(f,kind)=>calls.push(['bank',f.name,kind]),render:()=>calls.push(['render']),page:'home'};
@@ -73,4 +73,30 @@ console.log('OCR: assinatura JPEG/PNG e documentos genéricos não tratados como
  assert.match(js,/Confirma que os selecionados são movimentos distintos/);
  assert.match(js,/class="import-preview" style="white-space:pre-wrap;overflow:auto"/);
  console.log('Importação: coincidências por ocorrência, outras fontes, seleção explícita, aprendizado somente da correção e preservação dos dados anteriores.');
+}
+
+{
+ const start=js.indexOf('function pfDisplayDate('),end=js.indexOf('function txKindLabel(',start);
+ const normalize=js.slice(js.indexOf('function pfBpText('),js.indexOf('function pfBpEscape('));
+ const context={state:{categoryRules:[]}};
+ vm.runInNewContext(normalize+'\n'+js.slice(start,end),context);
+ assert.equal(context.pfDisplayDate('2026-12-17'),'17/12/2026');
+ assert.equal(context.pfDisplayMonth('2026-12'),'12/2026');
+ assert.equal(context.pfDisplayDate(null),'');
+ assert.equal(context.isoFromDMY('17/12/2026'),'2026-12-17');
+ assert.equal(context.categoryFor('Condomínio Edifício'),'Moradia');
+ assert.equal(context.categoryFor('Colégio fictício'),'Educação');
+ assert.equal(context.categoryFor('Comércio fictício','Restaurantes'),'Alimentação');
+ assert.equal(context.categoryFor('Comércio fictício','Outros lançamentos'),'Outros');
+ context.state.categoryRules=[{key:context.merchantKey('COMERCIO FICTICIO'),category:'Barraca/Negócio'}];
+ assert.equal(context.categoryFor('COMERCIO FICTICIO 123','Restaurantes'),'Barraca/Negócio');
+ assert.equal(context.categoryFor('COMERCIO FICTICIO OUTRO'),'Outros');
+ context.state.categoryRules.push({key:'COMERCIO FICTICIO',category:'Compras'});
+ assert.equal(context.categoryFor('COMERCIO FICTICIO'),'Outros');
+ context.state.categoryRules=[{key:'COMERCIO FICTICIO',category:'Inválida'}];
+ assert.equal(context.categoryFor('COMERCIO FICTICIO'),'Outros');
+ assert.match(js,/pfBpEscape\(pfDisplayMonth\(b.month\)\)/);
+ assert.match(js,/data-action="bp-show:'\+pfBpEscape\(b.month\)/);
+ assert.match(js,/pfBpEscape\(pfDisplayDate\(x.date\)\)/);
+ console.log('Datas e categorias: formato brasileiro, valores internos preservados, regras aprendidas aplicadas por correspondência exata, conflitos e categorias inválidas ignorados.');
 }
