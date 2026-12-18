@@ -632,6 +632,9 @@ async function syncBarraca(){
  }catch(e){alert(`Não foi possível sincronizar a Barraca.\n\n${e.message}\n\nVerifique se a URL do Web App está publicada para acesso e se retorna JSON.`)}
 }
 function action(a){
+ if(a==='pf-follow-start')return pfStartFollow();
+ if(a==='pf-follow-stop'){pfCentralFollow=null;pfFollowStatus();return;}
+ if(a==='pf-follow-review')return pfReviewFollow();
  if(a==='pf-open-central')return pfOpenCentral();
  if(a==='pf-local-format'){if(!confirm('Salvar somente a adaptação de formato local, preservando a cópia original? Nenhum dado será enviado ao Drive.'))return;try{pfSaveLocalFormat();render();toast('Formato local conferido. Confira a versão remota separadamente.')}catch(e){alert(e.message)}return;}
  if(a==='pf-local-original'){const raw=localStorage.getItem(KEY+'.beforeLocalFormat')??localStorage.getItem(KEY);if(raw===null)return alert('Nenhuma cópia local disponível.');pfDownloadJson(raw,'personal-financeiro-formato-original.json');return;}
@@ -746,20 +749,64 @@ function pfReceiveCentral(event){
  try{pfReviewCentral(event.data.summary);}catch(e){alert('Resumo não recebido: '+e.message);}
 }
 window.addEventListener('message',pfReceiveCentral);
+let pfCentralFollow=null,pfCentralPending=null;
+function pfFollowMatches(event,request,now){
+ return !!request&&now<=request.until&&event.origin===pfCentralOrigin&&event.source===request.window&&event.data?.type==='central-personal-summary-follow-v1'&&event.data.nonce===request.nonce;
+}
+function pfFollowCandidate(previous,pending,raw){
+ const next=pfCentralComparison(previous,raw);
+ if(pending&&pending.month!==next.summary.month)throw Error('Competência diferente da atualização pendente.');
+ if(pending&&pending.exportedAt>next.summary.exportedAt)throw Error('Atualização anterior à pendente.');
+ if(pending&&pending.exportedAt===next.summary.exportedAt&&JSON.stringify(pfValidateCentral(pending))!==JSON.stringify(next.summary))throw Error('Atualizações conflitantes.');
+ return next.status==='same'?null:next.summary;
+}
+function pfFollowStatus(){
+ const active=!!pfCentralFollow&&Date.now()<=pfCentralFollow.until&&!pfCentralFollow.window.closed;
+ const pending=pfCentralPending;
+ for(const node of document.querySelectorAll('.pf-follow-status'))node.textContent=(active?'Acompanhamento solicitado nesta sessão; consulte e autorize na Central.':'Acompanhamento inativo.')+(pending?' Atualização de '+pfDisplayMonth(pending.month)+' disponível.':'');
+ for(const node of document.querySelectorAll('[data-action="pf-follow-review"]'))node.disabled=!pending;
+ for(const node of document.querySelectorAll('[data-action="pf-follow-stop"]'))node.disabled=!active;
+}
+function pfStartFollow(){
+ if(pfCentralPending){alert('Confira a atualização pendente antes de iniciar outra sessão.');return;}
+ if(!confirm('Acompanhar a Central por até 2 horas enquanto as duas janelas estiverem abertas? Receberemos apenas resumos empresariais para revisão, sem salvar automaticamente.'))return;
+ const nonce=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+ const target=window.open(pfCentralOrigin+'/pilot/#pf-follow='+nonce,'_blank');
+ if(!target){toast('Janela bloqueada. Use a consulta direta ou o resumo JSON.');return;}
+ pfCentralFollow={nonce,window:target,until:Date.now()+2*60*60*1000};
+ pfFollowStatus();
+}
+function pfReceiveFollow(event){
+ if(!pfFollowMatches(event,pfCentralFollow,Date.now()))return;
+ try{
+  const previous=pfCentralPending;
+  pfCentralPending=pfFollowCandidate(state,previous,event.data.summary);
+  pfFollowStatus();
+  if(pfCentralPending&&JSON.stringify(previous)!==JSON.stringify(pfCentralPending))toast('Central: atualização empresarial disponível para revisão.');
+ }catch(e){toast('Atualização da Central não recebida: '+e.message);}
+}
+function pfReviewFollow(){
+ if(!pfCentralPending)return;
+ if(!$('#modalBackdrop').classList.contains('hidden')){toast('Conclua a revisão aberta primeiro.');return;}
+ try{pfReviewCentral(pfCentralPending);}catch(e){toast(e.message);}
+}
+window.addEventListener('message',pfReceiveFollow);
+
 function pfCentralCard(){
+ const active=!!pfCentralFollow&&Date.now()<=pfCentralFollow.until&&!pfCentralFollow.window.closed;
  const x=(state.centralSummaries||[]).find(x=>x.month===monthKey());
- return card('Central Financeira — resumo empresarial',(x?pfCentralDetails(pfValidateCentral(x)):'<p class="muted">Consulte o resumo mensal. Não altera a renda pessoal.</p>')+'<button class="primary" data-action="pf-open-central">Consultar Central Financeira</button><p class="muted">Transfira diretamente após consultar as fontes. Se a janela não comunicar, exporte o JSON e adicione pelo botão +.</p>',12);
+ return card('Central Financeira — resumo empresarial',(x?pfCentralDetails(pfValidateCentral(x)):'<p class="muted">Consulte o resumo mensal. Não altera a renda pessoal.</p>')+'<button class="primary" data-action="pf-open-central">Consultar Central Financeira</button><p class="muted">Transfira diretamente após consultar as fontes. Se a janela não comunicar, exporte o JSON e adicione pelo botão +.</p><button class="ghost" data-action="pf-follow-start">Acompanhar Central nesta sessão</button> <button class="ghost" data-action="pf-follow-stop" '+(active?'':'disabled')+'>Pausar acompanhamento</button><p class="muted pf-follow-status">'+(active?'Acompanhamento solicitado nesta sessão; consulte e autorize na Central.':'Acompanhamento inativo.')+(pfCentralPending?' Atualização de '+pfDisplayMonth(pfCentralPending.month)+' disponível.':'')+'</p><button class="primary" data-action="pf-follow-review" '+(pfCentralPending?'':'disabled')+'>Conferir atualização</button>',12);
 }
 function pfReviewCentral(raw){
  const comparison=pfCentralComparison(state,raw),x=comparison.summary,before=JSON.stringify(state);
- if(comparison.status==='same'){toast('Resumo já conferido: nenhum valor mudou. Nenhuma gravação necessária.');return;}
+ if(comparison.status==='same'){if(pfCentralPending&&pfCentralPending.month===x.month&&pfCentralPending.exportedAt<=x.exportedAt){pfCentralPending=null;pfFollowStatus();}toast('Resumo já conferido: nenhum valor mudou. Nenhuma gravação necessária.');return;}
  pfApplyCentral(state,x);
  openModal('<div class="row between"><h3>Conferir resumo da Central</h3><button class="ghost" id="centralClose">Fechar</button></div>'+pfCentralDetails(x)+pfCentralChangesHTML(comparison)+'<p class="muted">Salvar somente o resumo informativo da competência. Receitas, despesas, renda planejada e recebimentos pessoais permanecerão intactos.</p><button class="primary" id="centralConfirm">Salvar resumo</button>');
  $('#centralClose').onclick=closeModal;
  $('#centralConfirm').onclick=()=>{try{
   if(JSON.stringify(state)!==before)throw Error('Dados alterados durante a revisão. Abra novamente o resumo.');
   const next=pfApplyCentral(state,x);
-  pfBeforeReplace(before);pfWriteLocal(next);state=next;closeModal();page='home';render();pfCloud.changed();toast('Resumo empresarial salvo.');
+  pfBeforeReplace(before);pfWriteLocal(next);state=next;if(pfCentralPending&&pfCentralPending.month===x.month&&pfCentralPending.exportedAt<=x.exportedAt)pfCentralPending=null;closeModal();page='home';render();pfCloud.changed();toast('Resumo empresarial salvo.');
  }catch(e){alert('Importação bloqueada: '+e.message)}};
 }
 async function pfSmartKind(file){
