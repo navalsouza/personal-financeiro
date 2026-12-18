@@ -6,7 +6,7 @@ const js=readFileSync(new URL('../real/app-v17.js',import.meta.url),'utf8');
 const sw=readFileSync(new URL('../real/sw.js',import.meta.url),'utf8');
 for(const id of ['pfActions','pfAddFile','pfSmartFile','importFile','pfGoogleHome'])assert.equal([...html.matchAll(new RegExp('id="'+id+'"','g'))].length,1);
 assert.match(html,/accept="\.json,\.pdf,\.csv,\.ofx,\.txt/);
-assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v19/);
+assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v20/);
 const start=js.indexOf('async function pfSmartKind('),end=js.indexOf("$('#pfAddFile').onclick=",start);
 assert.ok(start>=0&&end>start);
 const calls=[],ctx={toast:message=>calls.push(['message',message]),importLocalBackup:async f=>calls.push(['backup',f.name]),handleBankImport:async(f,kind)=>calls.push(['bank',f.name,kind]),render:()=>calls.push(['render']),page:'home'};
@@ -206,4 +206,15 @@ console.log('OCR: assinatura JPEG/PNG e documentos genéricos não tratados como
  assert.match(js,/data-action="pf-open-central"/);
  assert.match(js,/if\(!\$\('#modalBackdrop'\)\.classList\.contains\('hidden'\)\)/);
  console.log('Transferência Central: origem, janela, identificador, validade, consumo único e revisão obrigatória.');
+}
+
+{
+ const quick=js.slice(js.indexOf('function quickTable(){'),js.indexOf('function income(){'));
+ const income=js.slice(js.indexOf('function income(){'),js.indexOf('function incomeSourceRows(',js.indexOf('function income(){')));
+ assert.ok(!quick.includes('bd.lastSync')&&!quick.includes('Valor usado pelo Personal'));
+ assert.match(quick,/Fontes variáveis cadastradas/);
+ assert.match(quick,/receivedIncome\(\)/);
+ assert.match(income,/\$\{pfCentralCard\(\)\}/);
+ assert.ok(!income.includes('data-action="sync-business"'));
+ console.log('Painel empresarial: consulta Central separada dos indicadores pessoais e sem exibição de valores legados.');
 }
