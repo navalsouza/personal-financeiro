@@ -760,11 +760,16 @@ function pfFollowCandidate(previous,pending,raw){
  if(pending&&pending.exportedAt===next.summary.exportedAt&&JSON.stringify(pfValidateCentral(pending))!==JSON.stringify(next.summary))throw Error('Atualizações conflitantes.');
  return next.status==='same'?null:next.summary;
 }
+function pfFollowMessage(active,receipt,error,pending){
+ const base=!active?'Acompanhamento inativo.':error?'Acompanhamento: '+error:receipt?'Resumo de '+pfDisplayMonth(receipt.month)+' recebido às '+new Date(receipt.at).toLocaleTimeString('pt-BR')+'.':'Aguardando o primeiro resumo; consulte e autorize na Central.';
+ return base+(pending?' Atualização de '+pfDisplayMonth(pending.month)+' disponível para conferência.':active&&receipt&&!error?' Nenhuma alteração pendente; nada precisa ser salvo.':'');
+}
 function pfFollowStatus(){
  const active=!!pfCentralFollow&&Date.now()<=pfCentralFollow.until&&!pfCentralFollow.window.closed;
  const pending=pfCentralPending;
- for(const node of document.querySelectorAll('.pf-follow-status'))node.textContent=(active?'Acompanhamento solicitado nesta sessão; consulte e autorize na Central.':'Acompanhamento inativo.')+(pending?' Atualização de '+pfDisplayMonth(pending.month)+' disponível.':'');
- for(const node of document.querySelectorAll('[data-action="pf-follow-review"]'))node.disabled=!pending;
+ const message=pfFollowMessage(active,pfCentralFollow?.receipt,pfCentralFollow?.error,pending);
+ for(const node of document.querySelectorAll('.pf-follow-status'))node.textContent=message;
+ for(const node of document.querySelectorAll('[data-action="pf-follow-review"]')){node.disabled=!pending;node.hidden=!pending;}
  for(const node of document.querySelectorAll('[data-action="pf-follow-stop"]'))node.disabled=!active;
 }
 function pfStopFollow(){
@@ -787,12 +792,18 @@ function pfReceiveFollow(event){
  try{
   const previous=pfCentralPending;
   pfCentralPending=pfFollowCandidate(state,previous,event.data.summary);
+  pfCentralFollow.receipt={month:event.data.summary.month,at:Date.now()};
+  pfCentralFollow.error=null;
   pfFollowStatus();
   if(pfCentralPending&&JSON.stringify(previous)!==JSON.stringify(pfCentralPending))toast('Central: atualização empresarial disponível para revisão.');
- }catch(e){toast('Atualização da Central não recebida: '+e.message);}
+ }catch(e){
+  pfCentralFollow.error='Resumo não aceito: '+e.message;
+  pfFollowStatus();
+  toast('Atualização da Central não recebida: '+e.message);
+ }
 }
 function pfReviewFollow(){
- if(!pfCentralPending)return;
+ if(!pfCentralPending){toast('Nenhuma atualização pendente para conferir.');return;}
  if(!$('#modalBackdrop').classList.contains('hidden')){toast('Conclua a revisão aberta primeiro.');return;}
  try{pfReviewCentral(pfCentralPending,true);}catch(e){toast(e.message);}
 }
@@ -802,7 +813,7 @@ setInterval(()=>{if(pfCentralFollow&&(Date.now()>pfCentralFollow.until||pfCentra
 function pfCentralCard(){
  const active=!!pfCentralFollow&&Date.now()<=pfCentralFollow.until&&!pfCentralFollow.window.closed;
  const x=(state.centralSummaries||[]).find(x=>x.month===monthKey());
- return card('Central Financeira — resumo empresarial',(x?pfCentralDetails(pfValidateCentral(x)):'<p class="muted">Consulte o resumo mensal. Não altera a renda pessoal.</p>')+'<button class="primary" data-action="pf-open-central">Consultar Central Financeira</button><p class="muted">Transfira diretamente após consultar as fontes. Se a janela não comunicar, exporte o JSON e adicione pelo botão +.</p><button class="ghost" data-action="pf-follow-start">Acompanhar Central nesta sessão</button> <button class="ghost" data-action="pf-follow-stop" '+(active?'':'disabled')+'>Pausar acompanhamento</button><p class="muted pf-follow-status">'+(active?'Acompanhamento solicitado nesta sessão; consulte e autorize na Central.':'Acompanhamento inativo.')+(pfCentralPending?' Atualização de '+pfDisplayMonth(pfCentralPending.month)+' disponível.':'')+'</p><button class="primary" data-action="pf-follow-review" '+(pfCentralPending?'':'disabled')+'>Conferir atualização</button>',12);
+ return card('Central Financeira — resumo empresarial',(x?pfCentralDetails(pfValidateCentral(x)):'<p class="muted">Consulte o resumo mensal. Não altera a renda pessoal.</p>')+'<button class="primary" data-action="pf-open-central">Consultar Central Financeira</button><p class="muted">Transfira diretamente após consultar as fontes. Se a janela não comunicar, exporte o JSON e adicione pelo botão +.</p><button class="ghost" data-action="pf-follow-start">Acompanhar Central nesta sessão</button> <button class="ghost" data-action="pf-follow-stop" '+(active?'':'disabled')+'>Pausar acompanhamento</button><p class="muted pf-follow-status" role="status" aria-live="polite">'+pfBpEscape(pfFollowMessage(active,pfCentralFollow?.receipt,pfCentralFollow?.error,pfCentralPending))+'</p><button class="primary" data-action="pf-follow-review" '+(pfCentralPending?'':'disabled hidden')+'>Conferir atualização</button>',12);
 }
 function pfReviewCentral(raw,follow=false){
  const comparison=pfCentralComparison(state,raw),x=comparison.summary,before=JSON.stringify(state);
