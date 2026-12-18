@@ -701,11 +701,24 @@ function pfValidateCentral(x){
  else if(x.operatingResult!==x.sales-x.labor-x.expenses-x.cmv)throw Error('Resultado não confere.');
  return Object.fromEntries(fields.map(k=>[k,x[k]]));
 }
+const pfCentralMetrics=[['sales','Faturamento'],['labor','Funcionários'],['expenses','Despesas'],['cmv','CMV'],['operatingResult','Resultado operacional'],['purchases','Compras de estoque']];
+function pfCentralComparison(previous,raw){
+ const summary=pfValidateCentral(raw),record=(previous.centralSummaries||[]).find(x=>x.month===summary.month),old=record?pfValidateCentral(record):null;
+ if(!old)return {summary,old,changes:[],status:'new'};
+ if(old.exportedAt>summary.exportedAt)throw Error('Existe um resumo mais recente desta competência.');
+ const changes=pfCentralMetrics.filter(([k])=>old[k]!==summary[k]).map(([key,label])=>({key,label,before:old[key],after:summary[key]}));
+ if(old.exportedAt===summary.exportedAt&&changes.length)throw Error('Resumos conflitantes.');
+ return {summary,old,changes,status:changes.length?'changed':'same'};
+}
+function pfCentralChangesHTML(comparison){
+ if(comparison.status!=='changed')return '';
+ const amount=v=>v===null?'Não comprovado':money(v/100);
+ return '<h3>Alterações em relação ao resumo salvo</h3><table><tr><th>Indicador</th><th>Antes</th><th>Novo</th></tr>'+comparison.changes.map(x=>'<tr><td>'+x.label+'</td><td>'+amount(x.before)+'</td><td>'+amount(x.after)+'</td></tr>').join('')+'</table><p class="muted">Uma nova exportação não comprova que as fontes estão atualizadas. Confira as alterações antes de substituir o resumo.</p>';
+}
 function pfApplyCentral(previous,raw){
- const summary=pfValidateCentral(raw),next=clone(previous),list=next.centralSummaries||(next.centralSummaries=[]);
- const old=list.find(x=>x.month===summary.month);
- if(old&&old.exportedAt>summary.exportedAt)throw Error('Existe um resumo mais recente desta competência.');
- if(old&&old.exportedAt===summary.exportedAt){if(JSON.stringify(pfValidateCentral(old))!==JSON.stringify(summary))throw Error('Resumos conflitantes.');throw Error('Resumo já importado.');}
+ const comparison=pfCentralComparison(previous,raw),summary=comparison.summary,old=comparison.old;
+ if(comparison.status==='same')throw Error('Resumo já importado; valores sem alteração.');
+ const next=clone(previous),list=next.centralSummaries||(next.centralSummaries=[]);
  if(!old&&list.length>=1200)throw Error('Limite de resumos atingido.');
  next.centralSummaries=list.filter(x=>x.month!==summary.month).concat(summary);
  return next;
@@ -738,9 +751,10 @@ function pfCentralCard(){
  return card('Central Financeira — resumo empresarial',(x?pfCentralDetails(pfValidateCentral(x)):'<p class="muted">Consulte o resumo mensal. Não altera a renda pessoal.</p>')+'<button class="primary" data-action="pf-open-central">Consultar Central Financeira</button><p class="muted">Transfira diretamente após consultar as fontes. Se a janela não comunicar, exporte o JSON e adicione pelo botão +.</p>',12);
 }
 function pfReviewCentral(raw){
- const x=pfValidateCentral(raw),before=JSON.stringify(state);
+ const comparison=pfCentralComparison(state,raw),x=comparison.summary,before=JSON.stringify(state);
+ if(comparison.status==='same'){toast('Resumo já conferido: nenhum valor mudou. Nenhuma gravação necessária.');return;}
  pfApplyCentral(state,x);
- openModal('<div class="row between"><h3>Conferir resumo da Central</h3><button class="ghost" id="centralClose">Fechar</button></div>'+pfCentralDetails(x)+'<p class="muted">Salvar somente o resumo informativo da competência. Receitas, despesas, renda planejada e recebimentos pessoais permanecerão intactos.</p><button class="primary" id="centralConfirm">Salvar resumo</button>');
+ openModal('<div class="row between"><h3>Conferir resumo da Central</h3><button class="ghost" id="centralClose">Fechar</button></div>'+pfCentralDetails(x)+pfCentralChangesHTML(comparison)+'<p class="muted">Salvar somente o resumo informativo da competência. Receitas, despesas, renda planejada e recebimentos pessoais permanecerão intactos.</p><button class="primary" id="centralConfirm">Salvar resumo</button>');
  $('#centralClose').onclick=closeModal;
  $('#centralConfirm').onclick=()=>{try{
   if(JSON.stringify(state)!==before)throw Error('Dados alterados durante a revisão. Abra novamente o resumo.');
