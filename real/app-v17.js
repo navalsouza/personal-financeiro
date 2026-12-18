@@ -714,7 +714,7 @@ function pfCentralDetails(x){
  const amount=v=>v===null?'Não comprovado':money(v/100);
  return '<p><strong>Competência: '+pfDisplayMonth(x.month)+'</strong></p><table><tr><td>Faturamento</td><td>'+amount(x.sales)+'</td></tr><tr><td>Funcionários</td><td>'+amount(x.labor)+'</td></tr><tr><td>Despesas</td><td>'+amount(x.expenses)+'</td></tr><tr><td>CMV</td><td>'+amount(x.cmv)+'</td></tr><tr><td>Resultado operacional</td><td><strong>'+amount(x.operatingResult)+'</strong></td></tr><tr><td>Compras (separadas do CMV)</td><td>'+amount(x.purchases)+'</td></tr></table><p class="muted">Arquivo exportado em '+pfBpEscape(new Date(x.exportedAt).toLocaleString('pt-BR'))+'. Resumo informativo, não comprova retirada ou recebimento pessoal nem atualidade das fontes.</p>';
 }
-const pfCentralOrigin='https://central-financeira.pages.dev';
+const pfCentralOrigin='https://central-financeira-5oc.pages.dev';
 let pfCentralRequest=null;
 function pfCentralMatches(event,request,now){
  return !!request&&now<=request.until&&event.origin===pfCentralOrigin&&event.source===request.window&&event.data?.type==='central-personal-summary-transfer-v1'&&event.data.nonce===request.nonce;
