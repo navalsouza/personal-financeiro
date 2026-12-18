@@ -6,7 +6,7 @@ const js=readFileSync(new URL('../real/app-v17.js',import.meta.url),'utf8');
 const sw=readFileSync(new URL('../real/sw.js',import.meta.url),'utf8');
 for(const id of ['pfActions','pfAddFile','pfSmartFile','importFile','pfGoogleHome'])assert.equal([...html.matchAll(new RegExp('id="'+id+'"','g'))].length,1);
 assert.match(html,/accept="\.json,\.pdf,\.csv,\.ofx,\.txt/);
-assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v20/);
+assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v21/);
 const start=js.indexOf('async function pfSmartKind('),end=js.indexOf("$('#pfAddFile').onclick=",start);
 assert.ok(start>=0&&end>start);
 const calls=[],ctx={toast:message=>calls.push(['message',message]),importLocalBackup:async f=>calls.push(['backup',f.name]),handleBankImport:async(f,kind)=>calls.push(['bank',f.name,kind]),render:()=>calls.push(['render']),page:'home'};
@@ -217,4 +217,29 @@ console.log('OCR: assinatura JPEG/PNG e documentos genéricos não tratados como
  assert.match(income,/\$\{pfCentralCard\(\)\}/);
  assert.ok(!income.includes('data-action="sync-business"'));
  console.log('Painel empresarial: consulta Central separada dos indicadores pessoais e sem exibição de valores legados.');
+}
+
+{
+ const a=js.indexOf('function pfValidateCentral('),b=js.indexOf('function pfCentralDetails(',a);
+ assert.ok(a>=0&&b>a);
+ const original={format:'central-personal-summary-v1',month:'2026-12',exportedAt:'2026-12-17T12:00:00.000Z',sales:100000,labor:5000,expenses:3000,cmv:null,purchases:40000,operatingResult:null};
+ const state={centralSummaries:[original],incomeEntries:[{value:100}]},before=JSON.stringify(state);
+ const c={state,clone:x=>JSON.parse(JSON.stringify(x)),money:v=>String(v),toast:msg=>messages.push(msg),openModal:()=>{throw Error('Revisão indevida')},pfBeforeReplace:()=>{throw Error('Gravação indevida')},pfWriteLocal:()=>{throw Error('Gravação indevida')},pfCloud:{changed(){throw Error('Sincronização indevida')}}};
+ const messages=[];
+ vm.runInNewContext(js.slice(a,b)+js.slice(js.indexOf('function pfReviewCentral('),js.indexOf('async function pfSmartKind(')),c);
+ const same={...original,exportedAt:'2026-12-18T12:00:00.000Z'};
+ assert.equal(c.pfCentralComparison(state,same).status,'same');
+ c.pfReviewCentral(same);assert.match(messages[0],/nenhum valor mudou/);
+ assert.throws(()=>c.pfApplyCentral(state,same),/já importado/);
+ const changed={...same,cmv:20000,operatingResult:72000};
+ const diff=c.pfCentralComparison(state,changed);
+ assert.equal(diff.status,'changed');
+ assert.deepEqual(Array.from(diff.changes,x=>x.key),['cmv','operatingResult']);
+ assert.match(c.pfCentralChangesHTML(diff),/Não comprovado/);
+ assert.equal(c.pfApplyCentral(state,changed).centralSummaries[0].operatingResult,72000);
+ assert.throws(()=>c.pfCentralComparison(state,{...changed,exportedAt:original.exportedAt}),/conflitantes/);
+ assert.throws(()=>c.pfCentralComparison(state,{...original,exportedAt:'2026-12-16T12:00:00.000Z'}),/mais recente/);
+ assert.equal(c.pfCentralComparison({centralSummaries:[]},same).status,'new');
+ assert.equal(JSON.stringify(state),before);
+ console.log('Resumo sem repetição: valores iguais dispensam revisão, gravação e sincronização; mudanças e conflitos são identificados.');
 }
