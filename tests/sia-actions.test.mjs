@@ -6,7 +6,7 @@ const js=readFileSync(new URL('../real/app-v17.js',import.meta.url),'utf8');
 const sw=readFileSync(new URL('../real/sw.js',import.meta.url),'utf8');
 for(const id of ['pfActions','pfAddFile','pfSmartFile','importFile','pfGoogleHome'])assert.equal([...html.matchAll(new RegExp('id="'+id+'"','g'))].length,1);
 assert.match(html,/accept="\.json,\.pdf,\.csv,\.ofx,\.txt/);
-assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v17/);
+assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v18/);
 const start=js.indexOf('async function pfSmartKind('),end=js.indexOf("$('#pfAddFile').onclick=",start);
 assert.ok(start>=0&&end>start);
 const calls=[],ctx={toast:message=>calls.push(['message',message]),importLocalBackup:async f=>calls.push(['backup',f.name]),handleBankImport:async(f,kind)=>calls.push(['bank',f.name,kind]),render:()=>calls.push(['render']),page:'home'};
@@ -185,4 +185,23 @@ console.log('OCR: assinatura JPEG/PNG e documentos genéricos não tratados como
  assert.match(js,/data-action="pf-local-format"/);
  assert.match(js,/if\(await hash\(raw\)!==b.hash\)throw Error/);
  console.log('Conferência local: adaptação de formato com cópia original, divergências bloqueadas, referência remota intacta.');
+}
+
+{
+ const start=js.indexOf("const pfCentralOrigin="),end=js.indexOf("function pfOpenCentral(",start);
+ assert.ok(start>=0&&end>start);
+ const c={};vm.runInNewContext(js.slice(start,end),c);
+ const target={},nonce='a'.repeat(32),request={window:target,nonce,until:1000};
+ const event={origin:'https://central-financeira.pages.dev',source:target,data:{type:'central-personal-summary-transfer-v1',nonce,summary:{}}};
+ assert.equal(c.pfCentralMatches(event,request,1000),true);
+ assert.equal(c.pfCentralMatches(event,request,1001),false);
+ assert.equal(c.pfCentralMatches(event,null,0),false);
+ assert.equal(c.pfCentralMatches({...event,origin:'https://other.example'},request,0),false);
+ assert.equal(c.pfCentralMatches({...event,source:{}},request,0),false);
+ assert.equal(c.pfCentralMatches({...event,data:{...event.data,nonce:'wrong'}},request,0),false);
+ assert.equal(c.pfCentralMatches({...event,data:null},request,0),false);
+ assert.match(js,/pfCentralRequest=null;\s*try\{pfReviewCentral\(event.data.summary\)/);
+ assert.match(js,/data-action="pf-open-central"/);
+ assert.match(js,/if\(!\$\('#modalBackdrop'\)\.classList\.contains\('hidden'\)\)/);
+ console.log('Transferência Central: origem, janela, identificador, validade, consumo único e revisão obrigatória.');
 }

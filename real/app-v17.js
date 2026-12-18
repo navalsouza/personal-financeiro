@@ -632,6 +632,7 @@ async function syncBarraca(){
  }catch(e){alert(`Não foi possível sincronizar a Barraca.\n\n${e.message}\n\nVerifique se a URL do Web App está publicada para acesso e se retorna JSON.`)}
 }
 function action(a){
+ if(a==='pf-open-central')return pfOpenCentral();
  if(a==='pf-local-format'){if(!confirm('Salvar somente a adaptação de formato local, preservando a cópia original? Nenhum dado será enviado ao Drive.'))return;try{pfSaveLocalFormat();render();toast('Formato local conferido. Confira a versão remota separadamente.')}catch(e){alert(e.message)}return;}
  if(a==='pf-local-original'){const raw=localStorage.getItem(KEY+'.beforeLocalFormat')??localStorage.getItem(KEY);if(raw===null)return alert('Nenhuma cópia local disponível.');pfDownloadJson(raw,'personal-financeiro-formato-original.json');return;}
  if(a==='pf-google-status'){if(pfCloud.isConnected()){if(page!=='settings'){page='settings';render()}else toast('Conectado ao Google.');return}return pfCloud.connect();}
@@ -713,9 +714,28 @@ function pfCentralDetails(x){
  const amount=v=>v===null?'Não comprovado':money(v/100);
  return '<p><strong>Competência: '+pfDisplayMonth(x.month)+'</strong></p><table><tr><td>Faturamento</td><td>'+amount(x.sales)+'</td></tr><tr><td>Funcionários</td><td>'+amount(x.labor)+'</td></tr><tr><td>Despesas</td><td>'+amount(x.expenses)+'</td></tr><tr><td>CMV</td><td>'+amount(x.cmv)+'</td></tr><tr><td>Resultado operacional</td><td><strong>'+amount(x.operatingResult)+'</strong></td></tr><tr><td>Compras (separadas do CMV)</td><td>'+amount(x.purchases)+'</td></tr></table><p class="muted">Arquivo exportado em '+pfBpEscape(new Date(x.exportedAt).toLocaleString('pt-BR'))+'. Resumo informativo, não comprova retirada ou recebimento pessoal nem atualidade das fontes.</p>';
 }
+const pfCentralOrigin='https://central-financeira.pages.dev';
+let pfCentralRequest=null;
+function pfCentralMatches(event,request,now){
+ return !!request&&now<=request.until&&event.origin===pfCentralOrigin&&event.source===request.window&&event.data?.type==='central-personal-summary-transfer-v1'&&event.data.nonce===request.nonce;
+}
+function pfOpenCentral(){
+ const nonce=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+ const target=window.open(pfCentralOrigin+'/pilot/#pf-summary='+nonce,'_blank');
+ if(!target){toast('Janela bloqueada. Use o resumo JSON da Central.');return;}
+ pfCentralRequest={nonce,window:target,until:Date.now()+15*60*1000};
+ toast('Consulte a Central e escolha Enviar resumo ao Personal.');
+}
+function pfReceiveCentral(event){
+ if(!pfCentralMatches(event,pfCentralRequest,Date.now()))return;
+ if(!$('#modalBackdrop').classList.contains('hidden')){pfCentralRequest=null;alert('Há outra operação em revisão. Abra a Central novamente ou use o resumo JSON.');return;}
+ pfCentralRequest=null;
+ try{pfReviewCentral(event.data.summary);}catch(e){alert('Resumo não recebido: '+e.message);}
+}
+window.addEventListener('message',pfReceiveCentral);
 function pfCentralCard(){
  const x=(state.centralSummaries||[]).find(x=>x.month===monthKey());
- return card('Central Financeira — resumo empresarial',x?pfCentralDetails(pfValidateCentral(x)):'<p class="muted">Exporte o resumo mensal na Central e adicione pelo botão +. Não altera a renda pessoal.</p>',12);
+ return card('Central Financeira — resumo empresarial',(x?pfCentralDetails(pfValidateCentral(x)):'<p class="muted">Consulte o resumo mensal. Não altera a renda pessoal.</p>')+'<button class="primary" data-action="pf-open-central">Consultar Central Financeira</button><p class="muted">Transfira diretamente após consultar as fontes. Se a janela não comunicar, exporte o JSON e adicione pelo botão +.</p>',12);
 }
 function pfReviewCentral(raw){
  const x=pfValidateCentral(raw),before=JSON.stringify(state);
