@@ -787,6 +787,11 @@ function pfStartFollow(){
  pfCentralFollow={nonce,window:target,until:Date.now()+2*60*60*1000};
  pfFollowStatus();
 }
+function pfSendFollowAck(event,status){
+ const raw=event.data?.summary;
+ if(typeof raw?.month!=='string'||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(raw.month)||typeof raw.exportedAt!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(raw.exportedAt))return;
+ try{event.source.postMessage({type:'central-personal-summary-follow-ack-v1',nonce:event.data.nonce,month:raw.month,exportedAt:raw.exportedAt,status},pfCentralOrigin);}catch(e){/* The receipt remains visible locally if the window has closed. */}
+}
 function pfReceiveFollow(event){
  if(!pfFollowMatches(event,pfCentralFollow,Date.now()))return;
  try{
@@ -795,10 +800,12 @@ function pfReceiveFollow(event){
   pfCentralFollow.receipt={month:event.data.summary.month,at:Date.now()};
   pfCentralFollow.error=null;
   pfFollowStatus();
+  pfSendFollowAck(event,pfCentralPending?'pending':'unchanged');
   if(pfCentralPending&&JSON.stringify(previous)!==JSON.stringify(pfCentralPending))toast('Central: atualização empresarial disponível para revisão.');
  }catch(e){
   pfCentralFollow.error='Resumo não aceito: '+e.message;
   pfFollowStatus();
+  pfSendFollowAck(event,'rejected');
   toast('Atualização da Central não recebida: '+e.message);
  }
 }
