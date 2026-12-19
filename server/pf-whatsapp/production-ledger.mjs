@@ -5,6 +5,9 @@ export function productionReady(env,url,now=Date.now()){
  const start=env.PF_WA_PRODUCTION_START;
  return env.PF_WA_MODE==='production'&&env.PF_WA_PRODUCTION_ENABLED==='true'
   &&!!env.PF_WA_PRODUCTION_DB&&!env.PF_WA_DB&&env.PF_ORIGIN===realOrigin
+  &&typeof env.PF_GOOGLE_AUD==='string'&&env.PF_GOOGLE_AUD.length>0
+  &&typeof env.PF_GOOGLE_SUB==='string'&&/^[0-9A-Za-z._-]{5,200}$/.test(env.PF_GOOGLE_SUB)
+  &&env.PF_WA_RECEIPTS==='true'&&typeof env.META_ACCESS_TOKEN==='string'&&env.META_ACCESS_TOKEN.length>0
   &&typeof env.PF_WA_PRODUCTION_ORIGIN==='string'
   &&/^https:\/\/pf-whatsapp-producao\.[a-z0-9-]+\.workers\.dev$/.test(env.PF_WA_PRODUCTION_ORIGIN)
   &&url.origin===env.PF_WA_PRODUCTION_ORIGIN

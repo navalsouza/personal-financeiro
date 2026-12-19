@@ -9,7 +9,7 @@ await assert.rejects(buildHomologacao({clientId,apiOrigin:'https://sia-relay-pro
 await assert.rejects(buildHomologacao({clientId:'813189699634-kavqlsrb1sa3m0aeb5anhahd2oqhh6ba.apps.googleusercontent.com'}),/separado da produção/);
 const files=await buildHomologacao({clientId});
 const staging=fixture();
-staging.env.PF_ORIGIN=stageOrigin;
+Object.assign(staging.env,{PF_ORIGIN:stageOrigin,PF_WA_MODE:'pilot'});
 // The pilot record may be supplied from a manually verified, fictitious D1 row. It is never copied to the built site.
 const observed=process.env.PF_WA_TEST_RECORD?JSON.parse(process.env.PF_WA_TEST_RECORD):
  {description:'Sample-only',cents:8740,category:'Supermercados',payment:'Pix',date:today};
