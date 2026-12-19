@@ -22,3 +22,11 @@ Antes de produção: validar entrega/recebimento real, definir correção/estorn
 Referências oficiais: [Plataforma WhatsApp Business](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview/), [validação de Webhooks](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/).
 
 A etapa com celular tem um [roteiro de piloto](piloto-celular.md) e um [rascunho de aviso de privacidade](privacidade-piloto-rascunho.md). Não publicar o aviso incompleto ou o app Meta com acesso ao simulador de terceiros. O modo piloto é opt-in e aceita somente os dois textos de teste durante a janela configurada.
+
+### Compilação isolada da interface
+
+`PF_STAGE_GOOGLE_CLIENT_ID=<ID exclusivo de teste> node scripts/build-whatsapp-homologacao.mjs <pasta vazia>`
+
+O resultado é destinado somente a `https://pf-wa-app-homologacao.pages.dev/real/`. O Worker de teste deve aceitar unicamente essa origem, um cliente Google exclusivo do teste e o identificador Google verificado do titular. O cliente usa login por identidade, sem Drive. A página de teste usa chave local e cache de instalação independentes e não inicia integração com a Central ou com serviços financeiros reais. Não publique um build com um ID fictício ou do app de produção. O build inclui apenas recursos estáticos, nunca uma amostra do banco nem credenciais de servidor.
+
+O teste `node tests/whatsapp-homologacao-browser.test.mjs` usa esse build com uma identidade de teste e banco SQLite descartável. Ele verifica uma compra única nas visualizações móvel e desktop (sem recarregar), retorno da rede, rejeição da sessão sem manter despesas na tela e preservação do armazenamento. Opcionalmente, `PF_WA_TEST_RECORD` recebe os campos estruturados de uma única amostra fictícia já conferida no banco isolado. O teste nunca consulta serviços de produção nem publica a amostra.

@@ -59,8 +59,9 @@ const pfWhatsapp=(()=>{
    const response=await fetch(url,{method:'GET',headers:{Authorization:'Bearer '+token},credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(7500)});
    if(g!==generation||m!==month())return;
    if(response.status===401||response.status===403){
-    result=null;checkedAt=null;
+    credential=null;result=null;checkedAt=null;
     message='Conta sem acesso a este canal ou sessão encerrada. Conecte o Google em Início.';
+    window.dispatchEvent(new Event('pf-whatsapp-session-expired'));
    }else{
     if(!response.ok)throw Error('Canal indisponível.');
     const next=validated(await response.json(),m);

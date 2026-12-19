@@ -39,4 +39,6 @@ jobs:
       - name: Testar PDF e OCR reais com dados fictícios
         run: node tests/pdf-real.test.mjs
       - name: Testar WhatsApp no Personal em dois aparelhos
-        run: node tests/whatsapp-browser.test.mjs
+        run: |
+          node tests/whatsapp-browser.test.mjs
+          node tests/whatsapp-homologacao-browser.test.mjs
