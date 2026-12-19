@@ -60,7 +60,13 @@
   <div id="modalBackdrop" class="modal-backdrop hidden"><div id="modal" class="modal"></div></div>
   <div id="toast" class="toast hidden"></div>
 <script src="/real/install-v1.js"></script>
-<dialog id="pfQuickDialog" class="pf-quick" aria-labelledby="pfQuickTitle">
+  <button id="pfQuickLaunch" type="button" class="pf-quick-launch" aria-label="Lançar gasto" title="Lançar gasto" aria-haspopup="dialog" aria-controls="pfQuickDialog">
+    <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true" focusable="false">
+      <path fill="currentColor" d="M6 6h22a5 5 0 0 1 5 5v14a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5v-9L0 10a2.6 2.6 0 0 1 2.3-4Z"/>
+      <path d="M18 13v10m-5-5h10" fill="none" stroke="var(--pf-launch-green)" stroke-width="2.8" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <dialog id="pfQuickDialog" class="pf-quick" aria-labelledby="pfQuickTitle">
     <div class="pf-quick-head"><h2 id="pfQuickTitle">Lançamento rápido</h2><button id="pfQuickClose" class="ghost" type="button">Fechar</button></div>
     <form id="pfQuickForm" class="pf-quick-form">
       <p>Diga quanto gastou e com o quê. Pode incluir Pix, débito, crédito ou dinheiro.</p>
