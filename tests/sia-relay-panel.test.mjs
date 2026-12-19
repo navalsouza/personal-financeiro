@@ -14,7 +14,7 @@ const google={accounts:{id:{
  initialize:({callback})=>{login=callback;},
  renderButton:node=>{node.firstChild={};}
 }}};
-const c={state,URL,AbortSignal,navigator:nav,window:{google,addEventListener:(k,v)=>{handlers[k]=v;}},
+const c={pfWa:{session(){}},state,URL,AbortSignal,navigator:nav,window:{google,addEventListener:(k,v)=>{handlers[k]=v;}},
  document:{readyState:'complete',getElementById:id=>nodes[id],addEventListener(){}},
  setInterval:(fn,ms)=>{assert.equal(ms,60000);tick=fn;},
  page:'home',monthKey:()=>month,pfValidateCentral:x=>x,
