@@ -846,7 +846,7 @@ setInterval(()=>{if(pfCentralFollow&&(Date.now()>pfCentralFollow.until||pfCentra
 
 const pfSiaRelay=(()=>{
  const endpoint='https://sia-relay-producao.cb-souza03.workers.dev/v1/business-summary';
- const enabled=false; // Enable only after verified production routing and D1 enrollment.
+ const enabled=true; // Canal privado de produção verificado.
  const client='813189699634-kavqlsrb1sa3m0aeb5anhahd2oqhh6ba.apps.googleusercontent.com';
  let generation=0,credential=null,payload=null,observedAt=null,initialized=false,busy=false;
  let message='Conecte sua conta Google administrativa para ler o resumo privado.';
