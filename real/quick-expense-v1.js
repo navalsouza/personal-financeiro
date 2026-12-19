@@ -12,10 +12,16 @@ const pfQuickExpense=(()=>{
   if(typeof text!=='string'||text.length>150||/[<>\r\n\u0000-\u001f\u007f]/.test(text))return fail();
   let input=text.trim().replace(/\s+/g,' ').replace(/[.!]$/,'');
   let plain=fold(input);
-  if(!input||/\b(?:nao|recebi|entrada|estorno|reembolso|fatura|parcela(?:s|do)?|transferi|transferencia|ou|mais)\b|\d+\s*x\b|\b(?:pix|debito|credito|dinheiro)\b.*\b(?:pix|debito|credito|dinheiro)\b/.test(plain))return fail();
+  if(!input||/\d(?:,\d{2})?\s+rea(?:l|is)\b|\bcentavos?\b/.test(plain)||/\b(?:nao|recebi|entrada|estorno|reembolso|fatura|parcela(?:s|do)?|transferi|transferencia|ou|mais)\b|\d+\s*x\b|\b(?:pix|debito|credito|dinheiro)\b.*\b(?:pix|debito|credito|dinheiro)\b/.test(plain))return fail();
   let when=dayFmt.format(at);
   const relative=plain.match(/\b(hoje|ontem)\b/g)||[];
-  if(relative.length>1)return fail();
+  const explicit=[...input.matchAll(/(?:^|\s)(\d{2}\/\d{2}\/20\d{2})(?=\s|$)/g)];
+  if(relative.length+explicit.length>1)return fail();
+  if(explicit.length){
+   const iso=typeof pfQuickCapture!=='undefined'?pfQuickCapture.dateISO(explicit[0][1]):null;
+   if(!iso||iso>when)return fail();
+   when=iso;input=input.replace(explicit[0][0],' ').trim();plain=fold(input);
+  }
   if(relative[0]==='ontem')when=new Date(dateMs(when)-oneDay).toISOString().slice(0,10);
   if(relative.length){input=input.replace(/\b(?:hoje|ontem)\b/gi,' ').trim();plain=fold(input);}
   let payment='Não informado';
@@ -45,13 +51,13 @@ const pfQuickExpense=(()=>{
   return Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=3*oneDay
    &&Math.round(Number(candidate.value)*100)===Math.round(Number(other.value)*100);
  }
- function mount({read,insert,undo,category,format}){
+ function mount({read,insert,undo,category,format,readFile}){
   const $=id=>document.getElementById(id);
   const dialog=$('pfQuickDialog'),launch=$('pfQuickLaunch'),form=$('pfQuickForm');
   if(!dialog||!launch||!form)return;
   const input=$('pfQuickText'),status=$('pfQuickReply'),submit=$('pfQuickSend'),undoButton=$('pfQuickUndo'),override=$('pfQuickOverride');
   const thread=$('pfQuickThread'),bubble=$('pfQuickSent'),sent=$('pfQuickSentText'),sentTime=$('pfQuickSentTime');
-  let saving=false,confirmation=null,latest=null;
+  let saving=false,confirmation=null,latest=null,captureKind=null;
   const end=()=>{if(thread)thread.scrollTop=thread.scrollHeight;};
   const say=s=>{status.textContent=s;end();};
   const showSent=value=>{
@@ -64,7 +70,10 @@ const pfQuickExpense=(()=>{
   $('pfQuickClose').addEventListener('click',()=>dialog.close());
   const resetConflict=()=>{confirmation=null;override.hidden=true;};
   dialog.addEventListener('close',()=>{resetConflict();launch.focus();});
-  input.addEventListener('input',()=>{if(confirmation){resetConflict();say('');}});
+  input.addEventListener('input',()=>{if(!input.value.trim())captureKind=null;if(confirmation){resetConflict();say('');}});
+  if(typeof pfQuickCapture!=='undefined')pfQuickCapture.mount({dialog,input,say,readFile,setDraft(value,kind){
+   resetConflict();input.value=value;captureKind=kind;input.focus();
+  }});
   function saveMessage(confirmed=false){
    if(saving||!input.value.trim())return;
    const value=input.value,parsed=parse(value);
@@ -73,13 +82,16 @@ const pfQuickExpense=(()=>{
    const all=read(),row={id:crypto.randomUUID(),...parsed,value:parsed.cents/100,month:parsed.date.slice(0,7),
     source:'Chat do Personal',kind:'purchase',countAsExpense:true,category:category(parsed.description),createdAt:new Date().toISOString()};
    delete row.cents;
-   if(all.some(x=>conflict(row,x))&&!(confirmed&&confirmation?.value===value&&confirmation.snapshot===all)){
+   const looksSameReceipt=x=>captureKind==='receipt'&&x.source==='Chat do Personal'&&x.countAsExpense!==false
+    &&x.date===row.date&&Math.round(Number(x.value)*100)===Math.round(row.value*100)
+    &&(row.description==='Compra'||fold(x.description||'')===fold(row.description));
+   if(all.some(x=>conflict(row,x)||looksSameReceipt(x))&&!(confirmed&&confirmation?.value===value&&confirmation.snapshot===all)){
     confirmation={value,snapshot:all};override.hidden=false;
-    say('Já existe um gasto de '+format(row.value)+' em outra origem com data próxima. Se for uma compra diferente, confirme.');return;
+    say('Já existe um gasto de '+format(row.value)+' com data próxima. Se for uma compra diferente, confirme.');return;
    }
    saving=true;submit.disabled=true;
    try{
-    insert(row);latest=row.id;input.value='';resetConflict();undoButton.hidden=false;
+    insert(row);latest=row.id;input.value='';captureKind=null;resetConflict();undoButton.hidden=false;
     say('Salvo neste aparelho: '+format(row.value)+' · '+row.description+' · '+row.category+' · '+row.payment+'.');
    }catch(e){say(e.message||'Não foi possível salvar. Nenhum envio foi confirmado.');}
    finally{saving=false;submit.disabled=false;}

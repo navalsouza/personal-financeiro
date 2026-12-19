@@ -20,6 +20,7 @@ jobs:
       - name: Verificar sintaxe
         run: |
           node --check real/app-v17.js
+          node --check real/quick-capture-v1.js
           node --check real/sw.js
           node --check real/install-v1.js
           node --check real/pdf-reader-v1.js
@@ -34,6 +35,8 @@ jobs:
         run: |
           node tests/quick-expense.test.mjs
           node tests/quick-expense-browser.test.mjs
+          node tests/quick-capture.test.mjs
+          node tests/quick-capture-browser.test.mjs
       - name: Testar sincronização entre aparelhos autorizados
         run: node tests/sia-device-sync.test.mjs
       - name: Testar PDF e OCR reais com dados fictícios

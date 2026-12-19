@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+const {receipt,dateISO,normalizeVoice}=createRequire(import.meta.url)('../real/quick-capture-v1.js');
+const at=new Date('2026-12-19T18:00:00Z');
+assert.deepEqual(receipt(['Emitente: Mercado Central','DATA DA COMPRA 18/12/2026','SUBTOTAL 105,98','Valor Total R$ 87,40','FORMA DE PAGAMENTO: PIX'],at),
+ {cents:8740,date:'18/12/2026',description:'Mercado Central',payment:'no Pix'});
+assert.equal(receipt(['TOTAL A PAGAR (R$)','1.234,56'],at).cents,123456);
+assert.equal(receipt(['TOTAL -87,40'],at).cents,null);
+assert.equal(receipt(['VALOR TOTAL DOS PRODUTOS 12,90','SUBTOTAL 10,00'],at).cents,null);
+assert.equal(receipt(['TOTAL A PAGAR 1,00','TOTAL PAGO 3,00'],at).cents,null);
+assert.equal(receipt(['TOTAL A PAGAR 1,01','PIX','DINHEIRO'],at).payment,'');
+assert.equal(receipt(['DATA DA COMPRA 20/12/2026','TOTAL 98,00'],at).date,null);
+assert.equal(receipt(['ESTABELECIMENTO: Loja 1.234.567','TOTAL 98,00'],at).description,'');
+assert.equal(receipt(['EXTRATO BANCÁRIO','TOTAL 98,00'],at).unsupported,true);
+assert.equal(dateISO('29/02/2024'),'2024-02-29');
+assert.equal(dateISO('29/02/2025'),null);
+assert.equal(normalizeVoice('Gastei oitenta e sete reais e quarenta centavos no mercado no Pix'),'Gastei 87,40 no mercado no Pix');
+assert.equal(normalizeVoice('Paguei vinte reais e 5 centavos na padaria'),'Paguei 20,05 na padaria');
+assert.equal(normalizeVoice('Mil e vinte reais no mercado'),'1020,00 no mercado');
+assert.equal(normalizeVoice('87,40 reais no mercado'),'87,40 no mercado');
+assert.equal(normalizeVoice('10 reais e noventa e dez centavos no mercado'),'10 reais e noventa e dez centavos no mercado');
+assert.equal(normalizeVoice('10 reais e 20 no mercado'),'10 reais e 20 no mercado');
+console.log('Captura: total único, data, pagamento, casos ambíguos e números ditados.');

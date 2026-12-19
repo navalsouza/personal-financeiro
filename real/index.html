@@ -44,7 +44,11 @@
 .pf-quick-form{padding:8px 9px;background:#efeae2}.pf-quick-composer{display:flex;align-items:center;gap:8px}
 .pf-quick-form input{flex:1;min-width:0;min-height:44px;margin:0;border:1px solid #d3d8d5;border-radius:24px;padding:10px 14px;background:#fff;color:#172b28;font-size:16px}
 .pf-quick-form input:focus-visible{outline:2px solid #007d69;outline-offset:1px}.pf-quick-actions{display:flex;flex-wrap:wrap;gap:6px}.pf-quick-actions:not(:has(button:not([hidden]))){display:none}.pf-quick-actions:not(:empty){margin-bottom:6px}
-.pf-quick [hidden]{display:none!important}
+.pf-quick-tool{display:grid;place-items:center;flex:none;width:44px;height:44px;border:0;border-radius:50%;background:#e3eae6;color:#24554b;cursor:pointer}
+.pf-quick-tool:hover{background:#d3e4dd}.pf-quick-tool:focus-visible{outline:2px solid #007d69;outline-offset:1px}.pf-quick-tool[aria-pressed=true]{background:#a42a33;color:#fff}
+.pf-quick-tools-panel{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:7px;padding:6px;background:#fff;border-radius:10px}.pf-quick-tools-panel p{margin:2px 4px;font-size:13px;color:#294c40}
+.pf-quick-tools-panel button{min-height:36px;font-size:13px;padding:6px 8px}.pf-quick [hidden]{display:none!important}
+@media(max-width:360px){.pf-quick-composer{gap:5px}.pf-quick-form input{padding:8px 10px}}
 @media(max-width:520px){.pf-quick{width:calc(100% - 16px);margin:auto auto calc(8px + env(safe-area-inset-bottom,0px));border-radius:15px;height:min(530px,calc(100dvh - 18px - env(safe-area-inset-bottom,0px)))}}
 </style>
 
@@ -101,14 +105,32 @@
     </div>
     <form id="pfQuickForm" class="pf-quick-form">
       <div class="pf-quick-actions"><button id="pfQuickOverride" class="ghost" type="button" hidden>É outra compra, lançar</button><button id="pfQuickUndo" class="ghost" type="button" hidden>Desfazer último</button></div>
+      <div id="pfQuickAttachMenu" class="pf-quick-tools-panel" role="group" aria-label="Anexar comprovante" hidden>
+        <button class="ghost" id="pfQuickFile" type="button">Arquivo PDF</button>
+        <button class="ghost" id="pfQuickPhoto" type="button">Imagem da galeria</button>
+        <button class="ghost" id="pfQuickCamera" type="button">Escanear nota</button>
+      </div>
+      <div id="pfQuickVoicePanel" class="pf-quick-tools-panel" role="group" aria-label="Opções de ditado" hidden>
+        <p id="pfQuickVoiceNote"></p><button class="ghost" id="pfQuickVoiceStart" type="button">Iniciar ditado</button>
+      </div>
+      <input id="pfQuickFilePicker" type="file" accept="application/pdf,.pdf" hidden>
+      <input id="pfQuickPhotoPicker" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" hidden>
+      <input id="pfQuickCameraPicker" type="file" accept="image/*" capture="environment" hidden>
       <div class="pf-quick-composer">
-        <input id="pfQuickText" aria-label="Seu gasto" maxlength="150" placeholder="Digite seu gasto" autocomplete="off" enterkeyhint="send">
+        <button id="pfQuickAttach" class="pf-quick-tool" type="button" aria-label="Anexar" aria-expanded="false" aria-controls="pfQuickAttachMenu" title="Anexar">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 13 6-6a2.4 2.4 0 0 1 3.4 3.4l-8 8a4 4 0 0 1-5.7-5.7l8.1-8.1" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <input id="pfQuickText" aria-label="Seu gasto" maxlength="150" placeholder="Mensagem" autocomplete="off" enterkeyhint="send">
+        <button id="pfQuickMic" class="pf-quick-tool" type="button" aria-label="Ditar gasto" aria-expanded="false" aria-pressed="false" aria-controls="pfQuickVoicePanel" title="Ditar gasto">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v3.5m-3.5 0h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
         <button id="pfQuickSend" class="pf-quick-send" type="submit" aria-label="Lançar" title="Enviar lançamento">
           <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 3.8 21 12 3 20.2l1.3-6.6 10.1-1.6-10.1-1.6L3 3.8z"/></svg>
         </button>
       </div>
     </form>
   </dialog>
+  <script src="/real/quick-capture-v1.js"></script>
   <script src="/real/quick-expense-v1.js"></script>
 <script src="/real/app-v17.js"></script>
 </body>
