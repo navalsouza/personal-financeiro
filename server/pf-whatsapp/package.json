@@ -1,0 +1,8 @@
+{
+  "name": "personal-financeiro-whatsapp",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "jose": "6.2.3"
+  }
+}
