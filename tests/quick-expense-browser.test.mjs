@@ -42,11 +42,18 @@ try{
   assert.equal(await launch.evaluate(el=>document.activeElement===el),true);
   await launch.click();
   assert.ok((await dialog.boundingBox()).width<width);
+  assert.equal(await dialog.locator('.pf-quick-head').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(7, 94, 84)');
+  assert.equal(await dialog.locator('#pfQuickSent').isVisible(),false);
+  assert.ok(await dialog.getByText('Ex.: 87,40 no mercado no Pix').isVisible());
+  assert.deepEqual(await dialog.evaluate(el=>{const h=el.querySelector('.pf-quick-head').getBoundingClientRect(),t=el.querySelector('.pf-quick-thread').getBoundingClientRect(),f=el.querySelector('form').getBoundingClientRect();return [h.bottom<=t.top,t.bottom<=f.top];}),[true,true]);
   await text.fill('mercado');await text.press('Enter');
   await dialog.getByText('Não encontrei uma compra clara', {exact:false}).waitFor();
   assert.equal((await state()).transactions.length,1);
   await text.fill('87,40 no mercado no Pix');await text.press('Enter');await text.press('Enter');
   await dialog.getByText('Salvo neste aparelho', {exact:false}).waitFor();
+  assert.equal(await dialog.locator('#pfQuickSentText').textContent(),'87,40 no mercado no Pix');
+  assert.match(await dialog.locator('#pfQuickSentTime').textContent(),/^\d{2}:\d{2}$/);
+  assert.equal(await dialog.locator('#pfQuickSent').evaluate(el=>getComputedStyle(el).alignSelf),'flex-end');
   let s=await state();assert.equal(s.transactions.length,2);
   assert.equal(s.transactions[1].value,87.4);assert.equal(s.transactions[1].category,'Supermercado');assert.equal(s.transactions[1].payment,'Pix');
   assert.deepEqual(s.transactions[0],await page.evaluate(()=>window.pfTestOld));
