@@ -763,8 +763,22 @@ function pfFollowCandidate(previous,pending,raw){
  if(pending&&pending.exportedAt===next.summary.exportedAt&&JSON.stringify(pfValidateCentral(pending))!==JSON.stringify(next.summary))throw Error('Atualizações conflitantes.');
  return next.status==='same'?null:next.summary;
 }
+function pfCommitCentralAutomatically(summary){
+ const next=pfApplyCentral(state,summary);
+ if(pfLoadError||localStorage.getItem(KEY)!==pfPersisted)throw Error('Outra aba alterou os dados. A cópia anterior foi mantida.');
+ // Preserve the original version in the independent automatic-summary history.
+ const previous=(state.centralSummaries||[]).find(row=>row.month===summary.month);
+ if(previous){
+  const historyKey=KEY+'.centralPrevious.'+previous.month+'.'+previous.exportedAt;
+  const raw=JSON.stringify(previous),saved=localStorage.getItem(historyKey);
+  if(saved!==null&&saved!==raw)throw Error('Histórico do resumo divergente. Nenhum resumo foi substituído.');
+  if(saved===null)localStorage.setItem(historyKey,raw);
+  if(localStorage.getItem(historyKey)!==raw)throw Error('Não foi possível proteger o resumo anterior.');
+ }
+ pfWriteLocal(next);state=next;
+}
 function pfFollowMessage(active,receipt,error,pending){
- const base=!active?'Acompanhamento inativo.':error?'Acompanhamento: '+error:receipt?'Resumo de '+pfDisplayMonth(receipt.month)+' recebido às '+new Date(receipt.at).toLocaleTimeString('pt-BR')+'.':'Aguardando o primeiro resumo; na Central, carregue as fontes e toque em Iniciar acompanhamento.';
+ const base=!active?'Acompanhamento inativo.':error?'Acompanhamento: '+error:receipt?'Resumo de '+pfDisplayMonth(receipt.month)+' recebido às '+new Date(receipt.at).toLocaleTimeString('pt-BR')+(receipt.saved?' e atualizado automaticamente.':'.'):'Aguardando o primeiro resumo da Central. As fontes precisam estar conectadas.';
  return base+(pending?' Atualização de '+pfDisplayMonth(pending.month)+' disponível para conferência.':active&&receipt&&!error?' Nenhuma alteração pendente; nada precisa ser salvo.':'');
 }
 function pfFollowStatus(){
@@ -784,9 +798,9 @@ function pfStartFollow(){
  if(pfCentralPending){alert('Confira a atualização pendente antes de iniciar outra sessão.');return;}
  if(pfCentralFollow&&Date.now()<=pfCentralFollow.until&&!pfCentralFollow.window.closed){toast('Já existe um acompanhamento solicitado. Pause antes de abrir outro.');return;}
  const nonce=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
- const target=window.open(pfCentralOrigin+'/pilot/#pf-follow='+nonce,'_blank');
+ const target=window.open(pfCentralOrigin+'/pilot/#pf-auto='+nonce,'_blank');
  if(!target){toast('Janela bloqueada. Use a consulta direta ou o resumo JSON.');return;}
- pfCentralFollow={nonce,window:target,until:Date.now()+2*60*60*1000};
+ pfCentralFollow={nonce,window:target,until:Date.now()+2*60*60*1000,automatic:true};
  pfFollowStatus();
 }
 function pfSendFollowAck(event,status){
@@ -799,12 +813,16 @@ function pfReceiveFollow(event){
  try{
   const previous=pfCentralPending,summary=pfValidateCentral(event.data.summary),last=pfCentralFollow.last;
   if(last&&(summary.month!==last.month||summary.exportedAt<last.exportedAt||summary.exportedAt===last.exportedAt&&!pfSameFollowValues(summary,last)))throw Error('Resumo fora de ordem ou competência diferente.');
-  pfCentralPending=pfFollowCandidate(state,previous,summary);
+  const candidate=pfFollowCandidate(state,previous,summary);
+  const saved=!!candidate&&pfCentralFollow.automatic===true;
+  if(saved)pfCommitCentralAutomatically(candidate);
+  pfCentralPending=saved?null:candidate;
   pfCentralFollow.last=summary;
-  pfCentralFollow.receipt={month:event.data.summary.month,at:Date.now()};
+  pfCentralFollow.receipt={month:event.data.summary.month,at:Date.now(),saved};
   pfCentralFollow.error=null;
   pfFollowStatus();
-  pfSendFollowAck(event,pfCentralPending?'pending':'unchanged');
+  pfSendFollowAck(event,saved?'saved':pfCentralPending?'pending':'unchanged');
+  if(saved&&(page==='home'||page==='income')&&$('#modalBackdrop').classList.contains('hidden'))render();
   if(pfCentralPending&&!pfSameFollowValues(previous,pfCentralPending))toast('Central: atualização empresarial disponível para revisão.');
  }catch(e){
   pfCentralFollow.error='Resumo não aceito: '+e.message;
@@ -818,6 +836,11 @@ function pfReviewFollow(){
  if(!$('#modalBackdrop').classList.contains('hidden')){toast('Conclua a revisão aberta primeiro.');return;}
  try{pfReviewCentral(pfCentralPending,true);}catch(e){toast(e.message);}
 }
+window.addEventListener('message',event=>{
+ const request=pfCentralFollow;
+ if(!request?.automatic||Date.now()>request.until||event.origin!==pfCentralOrigin||event.source!==request.window||event.data?.type!=='central-personal-auto-ready-v1'||event.data.nonce!==request.nonce)return;
+ request.window.postMessage({type:'central-personal-auto-start-v1',nonce:request.nonce},pfCentralOrigin);
+});
 window.addEventListener('message',pfReceiveFollow);
 setInterval(()=>{if(pfCentralFollow&&(Date.now()>pfCentralFollow.until||pfCentralFollow.window.closed))pfStopFollow();},15000);
 
