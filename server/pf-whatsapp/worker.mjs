@@ -1,6 +1,7 @@
 import {createRemoteJWKSet,jwtVerify} from 'jose';
 import {parseExpense} from './parse.mjs';
 import {privacyNotice} from './privacy.mjs';
+import {isPilotPrivateView,pilotPrivateView} from './private-site-bridge.mjs';
 
 const jwks=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 const bytes=new TextEncoder(), money=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
@@ -114,6 +115,7 @@ export function buildWorker({fetchGraph=(...args)=>fetch(...args),authorizeOwner
  return {async fetch(req,env){
   const url=new URL(req.url);
   if(url.pathname==='/privacidade')return privacyNotice(req,env);
+  if(isPilotPrivateView(url))return pilotPrivateView(req,env,url);
   if(env.PF_WA_ENABLED!=='true')return answer('Not Found',404);
   if(url.pathname==='/webhook/whatsapp'){
    if(!env.PF_WA_DB||!normalizedPhone(env.PF_WA_SENDER)||!/^\d{4,25}$/.test(env.META_WABA_ID??'')||!/^\d{4,25}$/.test(env.META_PHONE_NUMBER_ID??''))return answer('Unavailable',503);
