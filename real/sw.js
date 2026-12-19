@@ -1,4 +1,4 @@
-const CACHE='pf-real-shell-v27';
+const CACHE='pf-real-shell-v28';
 const FILES=['/real/index.html','/real/app-v17.js','/real/install-v1.js','/real/manifest.webmanifest','/icon-192.png','/icon-512.png'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES.map(path=>new Request(path,{cache:'reload',credentials:'omit'}))))));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('pf-real-shell-')&&k!==CACHE).map(k=>caches.delete(k))))));
@@ -13,3 +13,4 @@ self.addEventListener('fetch',event=>{
  }
 });
 // Only public application assets are cached. No API requests, tokens or financial records.
+
