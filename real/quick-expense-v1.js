@@ -76,7 +76,13 @@ const pfQuickExpense=(()=>{
   }});
   function saveMessage(confirmed=false){
    if(saving||!input.value.trim())return;
-   const value=input.value,parsed=parse(value);
+   const value=input.value;
+   let parsed=parse(value);
+   // Android keyboard speech can spell the amount instead of using digits.
+   if(parsed.error&&value.length<=150&&!/[<>\r\n\u0000-\u001f\u007f]/.test(value)&&typeof pfQuickCapture!=='undefined'){
+    const normalized=pfQuickCapture.normalizeVoice(value);
+    if(normalized!==value&&!/\b(?:real|reais|centavos?)\b/i.test(normalized))parsed=parse(normalized);
+   }
    showSent(value);
    if(parsed.error){say(parsed.error);return;}
    const all=read(),row={id:crypto.randomUUID(),...parsed,value:parsed.cents/100,month:parsed.date.slice(0,7),

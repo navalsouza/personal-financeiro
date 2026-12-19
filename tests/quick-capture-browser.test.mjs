@@ -20,9 +20,16 @@ function fakeReader(kind){
 }
 const jpeg=Buffer.from([255,216,255,0]);
 try{
- for(const [width,mode] of [[320,'fallback'],[390,'local'],[1440,'unsupported']]){
+ for(const [width,mode] of [[320,'fallback'],[390,'local'],[390,'android'],[1440,'unsupported']]){
   const ctx=await browser.newContext({viewport:{width,height:820},serviceWorkers:'block'});
   await ctx.addInitScript(mode=>{
+   if(mode==='android'){
+    Object.defineProperty(navigator,'userAgent',{get:()=> 'Mozilla/5.0 (Linux; Android 14; SM-S911B) SamsungBrowser/28.0 Chrome/130.0.0.0'});
+    for(const name of ['SpeechRecognition','webkitSpeechRecognition']){
+     Object.defineProperty(window,name,{get:()=>{throw Error('Never access browser speech on Android');}});
+    }
+    return;
+   }
    window.speechStarts=0;
    window.speechAbort=0;
    window.emitSpeech=()=>{};
@@ -90,7 +97,19 @@ try{
   assert.equal((await entries()).length,1);
   await input.fill('');
   await d.getByRole('button',{name:'Ditar gasto'}).click();
-  if(mode==='unsupported'){
+  if(mode==='android'){
+   await d.getByText('toque no microfone do teclado para ditar',{exact:false}).waitFor();
+   assert.equal(await input.evaluate(el=>el===document.activeElement),true);
+   assert.equal(await d.getByRole('button',{name:'Iniciar ditado'}).isVisible(),false);
+   assert.equal((await entries()).length,1);
+   await input.fill('Gastei doze reais na padaria e vinte reais no mercado');
+   await d.getByRole('button',{name:'Lançar',exact:true}).click();
+   await d.getByText('Não encontrei uma compra clara',{exact:false}).waitFor();
+   assert.equal((await entries()).length,1);
+   await input.fill('Gastei doze reais e cinquenta centavos na padaria no Pix');
+   await d.getByRole('button',{name:'Lançar',exact:true}).click();
+   assert.equal((await entries())[1].value,12.5);
+  }else if(mode==='unsupported'){
    await d.getByText('Este navegador não oferece ditado',{exact:false}).waitFor();
   }else{
    if(mode==='fallback'){
