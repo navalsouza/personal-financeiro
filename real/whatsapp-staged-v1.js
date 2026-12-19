@@ -82,13 +82,65 @@ const pfWhatsapp=(()=>{
   setInterval(()=>void refresh(),60000);window.addEventListener('online',()=>void refresh());
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh()});
  }
- function possibleMatches(transactions){
-  if(!result||result.month!==month()||!checkedAt||Date.now()-checkedAt.getTime()>120000)return new Set();
-  const keys=new Set(result.entries.map(x=>x.date+'|'+x.cents));const matches=new Set();
-  transactions.forEach((x,i)=>{
-   if(['purchase','installment','fee'].includes(x.kind)&&x.countAsExpense!==false&&Number(x.value)>0&&keys.has(x.date+'|'+Math.round(x.value*100)))matches.add(i);
+ const dayMs=86400000, maxMonths=6;
+ function dateMs(day){
+  if(typeof day!=='string'||!/^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(day))return NaN;
+  const time=Date.parse(day+'T00:00:00Z');
+  return Number.isFinite(time)&&new Date(time).toISOString().slice(0,10)===day?time:NaN;
+ }
+ function bankPurchases(transactions){
+  return transactions.flatMap((x,index)=>{
+   const day=dateMs(x?.date),amount=Number(x?.value),cents=Math.round(amount*100);
+   return x?.kind==='purchase'&&x.countAsExpense!==false&&Number.isFinite(day)&&Number.isSafeInteger(cents)&&cents>0
+    ?[{day,cents,index}]:[];
   });
+ }
+ function reviewMonths(items){
+  const all=new Set();
+  for(const x of items)for(const offset of [-3,0,3]){
+   const m=new Date(x.day+offset*dayMs).toISOString().slice(0,7);
+   if(/^20\d\d-/.test(m))all.add(m);
+  }
+  return [...all].sort().reverse();
+ }
+ function rankMatches(items,records){
+  const byAmount=new Map(),matches=new Map();
+  for(const x of records){
+   // Cash has no corresponding debit or card purchase. Do not equate installments, fees or credits with a shop purchase.
+   if(x.payment==='Dinheiro')continue;
+   const same=byAmount.get(x.cents)||[];
+   same.push({...x,day:dateMs(x.date)});byAmount.set(x.cents,same);
+  }
+  for(const x of items){
+   const candidates=(byAmount.get(x.cents)||[]).filter(y=>Math.abs(y.day-x.day)<=3*dayMs)
+    .map(y=>({description:y.description,date:y.date,payment:y.payment,days:Math.abs(y.day-x.day)/dayMs}))
+    .sort((a,b)=>a.days-b.days||b.date.localeCompare(a.date)||a.description.localeCompare(b.description,'pt-BR'));
+   if(candidates.length)matches.set(x.index,candidates);
+  }
   return matches;
  }
- return {markup,start,mount,session,possibleMatches};
+ async function review(transactions){
+  const matches=new Map();
+  if(!PF_WA_ENDPOINT)return {matches,message:''};
+  const items=bankPurchases(transactions),months=reviewMonths(items);
+  if(!months.length)return {matches,message:''};
+  const g=generation, token=credential;
+  if(!token||navigator.onLine===false)return {matches,message:'Não foi possível conferir o WhatsApp. Você pode revisar o extrato sem essa conferência.'};
+  const read=async m=>{
+   const url=new URL(PF_WA_ENDPOINT);url.searchParams.set('month',m);
+   const response=await fetch(url,{method:'GET',headers:{Authorization:'Bearer '+token},credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000)});
+   if(!response.ok)throw Error('Consulta incompleta.');
+   return validated(await response.json(),m);
+  };
+  // Only a month key leaves the browser; the whole bank extract and its descriptions stay local.
+  const outcomes=await Promise.allSettled(months.slice(0,maxMonths).map(read));
+  if(g!==generation)return {matches,message:'A conta mudou durante a consulta. O WhatsApp não foi conferido para este extrato.'};
+  const checked=outcomes.filter(x=>x.status==='fulfilled').map(x=>x.value);
+  if(!checked.length)return {matches,message:'Não foi possível conferir o WhatsApp. Você pode revisar o extrato sem essa conferência.'};
+  const complete=checked.length===months.length&&checked.every(x=>x.entries.length===x.count);
+  return {matches:rankMatches(items,checked.flatMap(x=>x.entries)),message:complete
+   ?'WhatsApp conferido por valor e datas de até três dias de diferença. Uma coincidência não prova que seja a mesma compra.'
+   :'Conferência parcial do WhatsApp: alguns meses ou lançamentos ficaram de fora.'};
+ }
+ return {markup,start,mount,session,review};
 })();

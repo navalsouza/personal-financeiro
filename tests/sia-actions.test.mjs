@@ -27,7 +27,7 @@ await ctx.pfSmartImport(file('falso.csv','nome;cidade\nA;B'));assert.equal(calls
 assert.match(js,/if\(pfIsBP\(lines\)\)/);
 assert.match(js,/pfValidateBackup\(parsed\)/);
 assert.match(js,/pfBeforeReplace\(raw\)/);
-const parserStart=js.indexOf('async function parseBankFile('),parserEnd=js.indexOf('function reviewImport(',parserStart);
+const parserStart=js.indexOf('async function parseBankFile('),parserEnd=js.indexOf('async function reviewImport(',parserStart);
 assert.ok(parserStart>=0&&parserEnd>parserStart);
 ctx.parseOFX=()=>['ofx'];ctx.parseDelimited=(text,sep)=>[sep];ctx.extractPdfLines=async()=>['BP'];ctx.pfIsBP=()=>true;ctx.pfParseBP=()=>({test:true});
 vm.runInNewContext(js.slice(parserStart,parserEnd),ctx);
@@ -51,7 +51,7 @@ assert.equal((await ctx.parseBankFile(file('doc.pdf','%PDF-1.4'),'pdf')).transac
 console.log('OCR: assinatura JPEG/PNG e documentos genéricos não tratados como faturas.');
 
 {
- const start=js.indexOf('function pfImportPlan('),end=js.indexOf('function reviewImport(',start);
+ const start=js.indexOf('function pfImportPlan('),end=js.indexOf('async function reviewImport(',start);
  const signatures=js.slice(js.indexOf('function txSig('),js.indexOf('function parseDelimited('));
  const context={normalizeDesc:s=>String(s||'').replace(/\s+/g,' ').trim(),clone:x=>JSON.parse(JSON.stringify(x)),merchantKey:x=>x.toUpperCase(),TX_CATEGORIES:['Outros','Alimentação']};
  vm.runInNewContext(signatures+'\n'+js.slice(start,end),context);
