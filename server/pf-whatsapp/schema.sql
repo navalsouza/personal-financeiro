@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS pf_wa_intake (
   payment TEXT,
   purchase_date TEXT,
   recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  pilot INTEGER NOT NULL DEFAULT 0 CHECK (pilot IN (0,1)),
   receipt TEXT NOT NULL DEFAULT 'ready' CHECK (receipt IN ('ready','claimed','sent','unconfirmed')),
   CHECK (
     (status='saved' AND cents IS NOT NULL AND description IS NOT NULL AND category IS NOT NULL AND payment IS NOT NULL AND purchase_date IS NOT NULL)

@@ -1,5 +1,6 @@
 import {createRemoteJWKSet,jwtVerify} from 'jose';
 import {parseExpense} from './parse.mjs';
+import {privacyNotice} from './privacy.mjs';
 
 const jwks=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 const bytes=new TextEncoder(), money=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
@@ -63,8 +64,12 @@ async function save(db,msg,pilot){
  const body=pilot?msg.text.body.slice('TESTE '.length):msg.text?.body;
  const p=msg.type==='text'?parseExpense(body,Number(msg.timestamp)*1000):null;
  const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes.encode(msg.id))),b=>b.toString(16).padStart(2,'0')).join('');
- await db.prepare('INSERT INTO pf_wa_intake (event_id,status,cents,description,category,payment,purchase_date) VALUES (?,?,?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING')
-  .bind(id,p?'saved':'clarify',p?.cents??null,p?.description??null,p?.category??null,p?.payment??null,p?.date??null).run();
+ const fields=[id,p?'saved':'clarify',p?.cents??null,p?.description??null,p?.category??null,p?.payment??null,p?.date??null];
+ // The ordinary schema stays compatible; only an isolated pilot has the marker column.
+ const sql=pilot
+  ?'INSERT INTO pf_wa_intake (event_id,status,cents,description,category,payment,purchase_date,pilot) VALUES (?,?,?,?,?,?,?,1) ON CONFLICT(event_id) DO NOTHING'
+  :'INSERT INTO pf_wa_intake (event_id,status,cents,description,category,payment,purchase_date) VALUES (?,?,?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING';
+ await db.prepare(sql).bind(...fields).run();
  return id;
 }
 async function sendReceipt(db,id,msg,env,send){
@@ -87,8 +92,9 @@ async function sendReceipt(db,id,msg,env,send){
 }
 export function buildWorker({fetchGraph=(...args)=>fetch(...args),authorizeOwner=googleOwnerVerifier()}={}){
  return {async fetch(req,env){
-  if(env.PF_WA_ENABLED!=='true')return answer('Not Found',404);
   const url=new URL(req.url);
+  if(url.pathname==='/privacidade')return privacyNotice(req,env);
+  if(env.PF_WA_ENABLED!=='true')return answer('Not Found',404);
   if(url.pathname==='/webhook/whatsapp'){
    if(!env.PF_WA_DB||!normalizedPhone(env.PF_WA_SENDER)||!/^\d{4,25}$/.test(env.META_WABA_ID??'')||!/^\d{4,25}$/.test(env.META_PHONE_NUMBER_ID??''))return answer('Unavailable',503);
    if(req.method==='GET'){
@@ -134,6 +140,10 @@ export function buildWorker({fetchGraph=(...args)=>fetch(...args),authorizeOwner
    }catch{return json({code:'unavailable'},503,env)}
   }
   return answer('Not Found',404);
+ },async scheduled(_event,env){
+  if(env.PF_WA_MODE!=='pilot'||!env.PF_WA_DB)return;
+  // No unmarked row is deleted. Only the dedicated test Worker should configure this trigger.
+  await env.PF_WA_DB.prepare("DELETE FROM pf_wa_intake WHERE pilot=1 AND recorded_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days')").bind().run();
  }};
 }
 export default buildWorker();
