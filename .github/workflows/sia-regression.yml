@@ -28,6 +28,7 @@ jobs:
         run: |
           npm ci --prefix server/pf-whatsapp
           node tests/whatsapp-intake.test.mjs
+          node tests/whatsapp-production-ledger.test.mjs
           node tests/whatsapp-private-site-bridge.test.mjs
       - name: Preparar navegador de teste
         run: |

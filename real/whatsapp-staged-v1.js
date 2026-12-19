@@ -1,6 +1,7 @@
 'use strict';
-// Empty in the shared branch. Set only in an authenticated isolated staging build.
+// Empty unless a build deliberately enables an authenticated WhatsApp channel.
 const PF_WA_ENDPOINT='';
+const PF_WA_CHANNEL='homologacao';
 const pfWhatsapp=(()=>{
  let credential=null,generation=0,busy=false,result=null,checkedAt=null;
  let message='Conecte o Google em Início para consultar os gastos do WhatsApp.';
@@ -33,7 +34,7 @@ const pfWhatsapp=(()=>{
  }
  function markup(){
   if(!PF_WA_ENDPOINT)return '';
-  return '<div id="pfWaPanel" class="card span-12"><h3>Gastos pelo WhatsApp</h3><p class="muted">Homologação: estes gastos ainda não são somados aos extratos bancários.</p><p id="pfWaStatus" role="status">'+esc(message)+'</p><div id="pfWaData">'+resultMarkup()+'</div></div>';
+  return '<div id="pfWaPanel" class="card span-12"><h3>Gastos pelo WhatsApp</h3><p class="muted">'+(PF_WA_CHANNEL==='producao'?'Compras recebidas automaticamente, mesmo com o aplicativo fechado. Não somadas ao extrato bancário.':'Homologação: estes gastos ainda não são somados aos extratos bancários.')+'</p><p id="pfWaStatus" role="status">'+esc(message)+'</p><div id="pfWaData">'+resultMarkup()+'</div></div>';
  }
  function mount(){
   if(!PF_WA_ENDPOINT)return;
@@ -82,6 +83,7 @@ const pfWhatsapp=(()=>{
   if(!PF_WA_ENDPOINT)return;
   setInterval(()=>void refresh(),60000);window.addEventListener('online',()=>void refresh());
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh()});
+  window.addEventListener('focus',()=>void refresh());
  }
  const dayMs=86400000, maxMonths=6;
  function dateMs(day){

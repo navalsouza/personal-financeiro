@@ -1,5 +1,6 @@
 import {createRemoteJWKSet,jwtVerify} from 'jose';
 import {parseExpense} from './parse.mjs';
+import {productionReady,eventKey,reverseQuotedExpense,rememberReceipt} from './production-ledger.mjs';
 import {privacyNotice} from './privacy.mjs';
 import {isPilotPrivateView,pilotPrivateView} from './private-site-bridge.mjs';
 
@@ -64,7 +65,7 @@ export function googleOwnerVerifier(keys=jwks){
 async function save(db,msg,pilot){
  const body=pilot?msg.text.body.slice('TESTE '.length):msg.text?.body;
  const p=msg.type==='text'?parseExpense(body,Number(msg.timestamp)*1000):null;
- const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes.encode(msg.id))),b=>b.toString(16).padStart(2,'0')).join('');
+ const id=await eventKey(msg.id);
  const fields=[id,p?'saved':'clarify',p?.cents??null,p?.description??null,p?.category??null,p?.payment??null,p?.date??null];
  // The ordinary schema stays compatible; only an isolated pilot has the marker column.
  const sql=pilot
@@ -76,19 +77,19 @@ async function save(db,msg,pilot){
 function responseCode(value){
  return Number.isSafeInteger(value)&&value>0&&value<=2147483647?value:null;
 }
-async function sendReceipt(db,id,msg,env,send,pilot){
+async function sendReceipt(db,id,msg,env,send,pilot,production){
  if(env.PF_WA_RECEIPTS!=='true')return;
  const row=await db.prepare("UPDATE pf_wa_intake SET receipt='claimed' WHERE event_id=? AND receipt='ready' RETURNING status,cents,description,payment,purchase_date").bind(id).first();
  if(!row)return;
  const body=row.status==='saved'
-  ? 'Registrado: '+money.format(row.cents/100)+' · '+row.description+' · '+row.payment+' · '+row.purchase_date.split('-').reverse().join('/')+'.'
+  ? 'Registrado: '+money.format(row.cents/100)+' · '+row.description+' · '+row.payment+' · '+row.purchase_date.split('-').reverse().join('/')+'.'+(production?' Para cancelar este lançamento, responda a esta mensagem com DESFAZER.':'')
   : 'Não registrei. Envie uma compra por mensagem, com valor e descrição. Ex.: 87,40 mercado no Pix.';
  let state='unconfirmed',httpStatus=null,graphCode=null,graphSubcode=null,outcome='transport';
  try{
   // Never follow credentialed redirects. The manual mode also works on older Workers compatibility dates.
   const response=await send('https://graph.facebook.com/'+env.META_GRAPH_VERSION+'/'+env.META_PHONE_NUMBER_ID+'/messages',{
    method:'POST',redirect:'manual',headers:{authorization:'Bearer '+env.META_ACCESS_TOKEN,'content-type':'application/json'},
-   body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:msg.from,context:{message_id:msg.id},type:'text',text:{body,preview_url:false}}),
+   body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:msg.from,...(production?{}:{context:{message_id:msg.id}}),type:'text',text:{body,preview_url:false}}),
    signal:AbortSignal.timeout(6000)
   });
   httpStatus=response.status;
@@ -97,6 +98,7 @@ async function sendReceipt(db,id,msg,env,send,pilot){
   try{payload=await response.json()}catch{/* No provider metadata to retain. */}
   if(response.ok&&typeof payload?.messages?.[0]?.id==='string'&&/^wamid\.[A-Za-z0-9_.=+\/-]{1,512}$/.test(payload.messages[0].id)){
    state='sent';outcome='accepted';
+   if(production&&row.status==='saved')try{await rememberReceipt(db,id,payload.messages[0].id)}catch{/* Preserve the accepted provider result. */}
   }else if(!response.ok){
    graphCode=responseCode(payload?.error?.code);
    graphSubcode=responseCode(payload?.error?.error_subcode);
@@ -117,8 +119,12 @@ export function buildWorker({fetchGraph=(...args)=>fetch(...args),authorizeOwner
   if(url.pathname==='/privacidade')return privacyNotice(req,env);
   if(isPilotPrivateView(url))return pilotPrivateView(req,env,url);
   if(env.PF_WA_ENABLED!=='true')return answer('Not Found',404);
+  const production=env.PF_WA_MODE==='production';
+  if(url.hostname.startsWith('pf-whatsapp-producao.')&&!production)return answer('Not Found',404);
+  if(production&&!productionReady(env,url))return answer('Not Found',404);
+  const db=production?env.PF_WA_PRODUCTION_DB:env.PF_WA_DB;
   if(url.pathname==='/webhook/whatsapp'){
-   if(!env.PF_WA_DB||!normalizedPhone(env.PF_WA_SENDER)||!/^\d{4,25}$/.test(env.META_WABA_ID??'')||!/^\d{4,25}$/.test(env.META_PHONE_NUMBER_ID??''))return answer('Unavailable',503);
+   if(!db||!normalizedPhone(env.PF_WA_SENDER)||!/^\d{4,25}$/.test(env.META_WABA_ID??'')||!/^\d{4,25}$/.test(env.META_PHONE_NUMBER_ID??''))return answer('Unavailable',503);
    if(req.method==='GET'){
     const mode=url.searchParams.get('hub.mode'), token=url.searchParams.get('hub.verify_token'), challenge=url.searchParams.get('hub.challenge');
     return mode==='subscribe'&&typeof env.META_VERIFY_TOKEN==='string'&&env.META_VERIFY_TOKEN.length>=32&&token===env.META_VERIFY_TOKEN&&/^\d{1,128}$/.test(challenge??'')
@@ -136,12 +142,15 @@ export function buildWorker({fetchGraph=(...args)=>fetch(...args),authorizeOwner
     const saved=[];
     const pilot=env.PF_WA_MODE==='pilot';
     if(pilot&&!pilotOpen(env))return answer('OK');
-    if(env.PF_WA_MODE&&env.PF_WA_MODE!=='pilot')return answer('Unavailable',503);
+    if(env.PF_WA_MODE&&!pilot&&!production)return answer('Unavailable',503);
     for(const msg of incoming.values()){
      if(pilot&&(msg.type!=='text'||!pilotTexts.has(msg.text?.body)))continue;
-     saved.push([await save(env.PF_WA_DB,msg,pilot),msg]);
+     if(production&&Number(msg.timestamp)*1000<Date.parse(env.PF_WA_PRODUCTION_START))continue;
+     if(production&&await reverseQuotedExpense(db,msg))continue;
+     if(production&&/^teste(?:\s|$)/iu.test(msg.text?.body?.trim()??''))continue;
+     saved.push([await save(db,msg,pilot),msg]);
     }
-    await Promise.all(saved.map(([id,msg])=>sendReceipt(env.PF_WA_DB,id,msg,env,fetchGraph,pilot)));
+    await Promise.all(saved.map(([id,msg])=>sendReceipt(db,id,msg,env,fetchGraph,pilot,production)));
     return answer('OK');
    }catch{return answer('Unavailable',503)}
   }
@@ -156,7 +165,10 @@ export function buildWorker({fetchGraph=(...args)=>fetch(...args),authorizeOwner
    const month=url.searchParams.get('month');
    if(!/^20\d\d-(0[1-9]|1[0-2])$/.test(month??''))return json({code:'month'},400,env);
    try{
-    const {results}=await env.PF_WA_DB.prepare("SELECT description,category,payment,cents,purchase_date AS date,count(*) OVER () AS full_count,sum(cents) OVER () AS full_total FROM pf_wa_intake WHERE status='saved' AND purchase_date BETWEEN ? AND ? ORDER BY purchase_date DESC, recorded_at DESC,event_id DESC LIMIT 100").bind(month+'-01',month+'-31').all();
+    const {results}=await db.prepare(`SELECT i.description,i.category,i.payment,i.cents,i.purchase_date AS date,count(*) OVER () AS full_count,sum(i.cents) OVER () AS full_total
+       FROM pf_wa_intake i WHERE i.status='saved' AND i.pilot=? AND i.purchase_date BETWEEN ? AND ?
+       ${production?'AND NOT EXISTS (SELECT 1 FROM pf_wa_reversal r WHERE r.expense_id=i.event_id)':''}
+       ORDER BY i.purchase_date DESC, i.recorded_at DESC,i.event_id DESC LIMIT 100`).bind(env.PF_WA_MODE==='pilot'?1:0,month+'-01',month+'-31').all();
     const entries=results.map(({description,category,payment,cents,date})=>({description,category,payment,cents,date}));
     return json({month,count:results[0]?.full_count??0,totalCents:results[0]?.full_total??0,entries},200,env);
    }catch{return json({code:'unavailable'},503,env)}
