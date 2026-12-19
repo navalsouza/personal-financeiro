@@ -27,8 +27,25 @@
 .pf-actions{position:relative}.pf-actions>summary{list-style:none;cursor:pointer;background:#0f172a;color:white;border-radius:10px;padding:10px 14px;font-weight:650}.pf-actions>summary::-webkit-details-marker{display:none}.pf-actions>summary:focus-visible{outline:3px solid #94a3b8;outline-offset:2px}.pf-action-items{position:absolute;right:0;top:calc(100% + 6px);z-index:8;background:white;border:1px solid var(--line);border-radius:12px;padding:7px;display:grid;gap:4px;width:min(250px,85vw);box-shadow:0 8px 24px #0f172a26}.pf-action-items button{text-align:left;border-color:transparent}.pf-actions:not([open]) .pf-action-items{display:none}@media(max-width:600px){.pf-action-items{left:0;right:auto}.top-actions{width:100%}}
 .pf-quick-launch{--pf-launch-green:#199f59;position:fixed;z-index:7;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));display:grid;place-items:center;width:60px;height:60px;padding:0;border:0;border-radius:50%;background:var(--pf-launch-green);color:#fff;box-shadow:0 4px 12px #0f172a38;cursor:pointer;touch-action:manipulation}
 .pf-quick-launch:hover{--pf-launch-green:#15864a}.pf-quick-launch:focus-visible{outline:3px solid #064e3b;outline-offset:3px}.pf-quick-launch svg{display:block}.main{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}.toast{bottom:calc(88px + env(safe-area-inset-bottom,0px));max-width:calc(100vw - 40px)}
-.pf-quick{border:1px solid #cbd5e1;border-radius:18px;padding:0;width:min(420px,calc(100% - 24px));max-height:calc(100dvh - 28px);color:#0f172a;background:#fff;box-shadow:0 16px 60px #0f172a40}
-.pf-quick::backdrop{background:#0f172a70}.pf-quick-head,.pf-quick-form{padding:14px 18px}.pf-quick-head{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#edf6f3}.pf-quick-head h2{font-size:18px;margin:0}.pf-quick-form p{margin:0 0 12px}.pf-quick-form input{width:100%;font-size:16px;margin-top:5px}.pf-quick-buttons{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.pf-quick-reply:not(:empty){background:#edf6f3;border-radius:12px;padding:10px;margin-top:12px;overflow-wrap:anywhere}.pf-quick [hidden]{display:none!important}
+.pf-quick{--pf-chat-green:#075e54;position:fixed;inset:0;border:0;border-radius:18px;padding:0;width:min(410px,calc(100% - 24px));height:min(530px,calc(100dvh - 28px - env(safe-area-inset-bottom,0px)));max-width:none;max-height:none;margin:auto max(16px,env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) auto;overflow:hidden;color:#172b28;background:#efeae2;box-shadow:0 16px 60px #0f172a55}
+.pf-quick[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.pf-quick::backdrop{background:#0f172a52}
+.pf-quick-head{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--pf-chat-green);color:#fff}
+.pf-quick-avatar{flex:none;display:grid;place-items:center;width:39px;height:39px;border-radius:50%;background:#146f65;color:#fff}
+.pf-quick-head h2{font-size:16px;margin:0;line-height:1.25}.pf-quick-head small{color:#def5ed}
+.pf-quick-close,.pf-quick-send{display:grid;place-items:center;flex:none;width:44px;height:44px;border:0;cursor:pointer;color:#fff}
+.pf-quick-close{margin-left:auto;background:transparent;border-radius:50%}.pf-quick-close:hover{background:#ffffff24}.pf-quick-send{background:#007d69;border-radius:50%}.pf-quick-send:hover{background:#006052}.pf-quick .pf-quick-send:disabled{opacity:.55}
+.pf-quick-close:focus-visible,.pf-quick-send:focus-visible{outline:2px solid #08382e;outline-offset:2px}.pf-quick-close:focus-visible{outline-color:#fff;outline-offset:-3px}
+.pf-quick-thread{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-height:0;overflow:auto;overscroll-behavior:contain;padding:14px 13px;background-color:#efeae2;background-image:radial-gradient(ellipse at center,#d1cbbf66 1px,transparent 1.5px),radial-gradient(ellipse at center,#d1cbbf55 1px,transparent 1.5px);background-position:0 0,11px 11px;background-size:22px 22px}
+.pf-quick-day{align-self:center;background:#faf9f6;padding:4px 10px;border-radius:8px;color:#465450;font-size:12px}
+.pf-quick-bubble{flex:none;max-width:88%;margin:0;padding:8px 11px;background:#fff;border-radius:3px 12px 12px 12px;box-shadow:0 1px 2px #14292522;line-height:1.45;overflow-wrap:anywhere;font-size:14px}
+.pf-quick-bubble small{display:block;color:#536762;text-align:right;font-size:11px;margin-top:2px}.pf-quick-bubble>p{margin:0}
+.pf-quick-bubble-out{align-self:flex-end;background:#dcf8c6;border-radius:12px 3px 12px 12px}.pf-quick-status:empty{display:none}
+.pf-quick-form{padding:8px 9px;background:#efeae2}.pf-quick-composer{display:flex;align-items:center;gap:8px}
+.pf-quick-form input{flex:1;min-width:0;min-height:44px;margin:0;border:1px solid #d3d8d5;border-radius:24px;padding:10px 14px;background:#fff;color:#172b28;font-size:16px}
+.pf-quick-form input:focus-visible{outline:2px solid #007d69;outline-offset:1px}.pf-quick-actions{display:flex;flex-wrap:wrap;gap:6px}.pf-quick-actions:not(:has(button:not([hidden]))){display:none}.pf-quick-actions:not(:empty){margin-bottom:6px}
+.pf-quick [hidden]{display:none!important}
+@media(max-width:520px){.pf-quick{width:calc(100% - 16px);margin:auto auto calc(8px + env(safe-area-inset-bottom,0px));border-radius:15px;height:min(530px,calc(100dvh - 18px - env(safe-area-inset-bottom,0px)))}}
 </style>
 
 <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -67,13 +84,29 @@
     </svg>
   </button>
   <dialog id="pfQuickDialog" class="pf-quick" aria-labelledby="pfQuickTitle">
-    <div class="pf-quick-head"><h2 id="pfQuickTitle">Lançamento rápido</h2><button id="pfQuickClose" class="ghost" type="button">Fechar</button></div>
+    <header class="pf-quick-head">
+      <span class="pf-quick-avatar" aria-hidden="true">
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.5 5.5h15a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-9l-5 3v-3h-1a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 11h8m-4-3v6" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg>
+      </span>
+      <div><h2 id="pfQuickTitle">Lançamento rápido</h2><small>Personal Financeiro</small></div>
+      <button id="pfQuickClose" class="pf-quick-close" type="button" aria-label="Fechar" title="Fechar">
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <div id="pfQuickThread" class="pf-quick-thread" role="region" aria-label="Conversa de lançamentos">
+      <span class="pf-quick-day">Lançamentos por mensagem</span>
+      <p class="pf-quick-bubble">Oi! Me diga quanto gastou e com o quê.<br><strong>Ex.: 87,40 no mercado no Pix</strong></p>
+      <div id="pfQuickSent" class="pf-quick-bubble pf-quick-bubble-out" hidden><p id="pfQuickSentText"></p><small id="pfQuickSentTime"></small></div>
+      <p id="pfQuickReply" class="pf-quick-bubble pf-quick-status" role="status" aria-live="polite"></p>
+    </div>
     <form id="pfQuickForm" class="pf-quick-form">
-      <p>Diga quanto gastou e com o quê. Pode incluir Pix, débito, crédito ou dinheiro.</p>
-      <label for="pfQuickText">Seu gasto</label>
-      <input id="pfQuickText" maxlength="150" placeholder="87,40 no mercado no Pix" autocomplete="off" enterkeyhint="send">
-      <div class="pf-quick-buttons"><button id="pfQuickSend" class="primary" type="submit">Lançar</button><button id="pfQuickOverride" class="ghost" type="button" hidden>É outra compra, lançar</button><button id="pfQuickUndo" class="ghost" type="button" hidden>Desfazer último</button></div>
-      <p id="pfQuickReply" class="pf-quick-reply" role="status" aria-live="polite"></p>
+      <div class="pf-quick-actions"><button id="pfQuickOverride" class="ghost" type="button" hidden>É outra compra, lançar</button><button id="pfQuickUndo" class="ghost" type="button" hidden>Desfazer último</button></div>
+      <div class="pf-quick-composer">
+        <input id="pfQuickText" aria-label="Seu gasto" maxlength="150" placeholder="Digite seu gasto" autocomplete="off" enterkeyhint="send">
+        <button id="pfQuickSend" class="pf-quick-send" type="submit" aria-label="Lançar" title="Enviar lançamento">
+          <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 3.8 21 12 3 20.2l1.3-6.6 10.1-1.6-10.1-1.6L3 3.8z"/></svg>
+        </button>
+      </div>
     </form>
   </dialog>
   <script src="/real/quick-expense-v1.js"></script>

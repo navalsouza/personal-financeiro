@@ -50,9 +50,17 @@ const pfQuickExpense=(()=>{
   const dialog=$('pfQuickDialog'),launch=$('pfQuickLaunch'),form=$('pfQuickForm');
   if(!dialog||!launch||!form)return;
   const input=$('pfQuickText'),status=$('pfQuickReply'),submit=$('pfQuickSend'),undoButton=$('pfQuickUndo'),override=$('pfQuickOverride');
+  const thread=$('pfQuickThread'),bubble=$('pfQuickSent'),sent=$('pfQuickSentText'),sentTime=$('pfQuickSentTime');
   let saving=false,confirmation=null,latest=null;
-  const say=s=>{status.textContent=s;};
-  launch.addEventListener('click',()=>{if(!dialog.open){dialog.showModal();input.focus();}});
+  const end=()=>{if(thread)thread.scrollTop=thread.scrollHeight;};
+  const say=s=>{status.textContent=s;end();};
+  const showSent=value=>{
+   if(!bubble||!sent||!sentTime)return;
+   sent.textContent=value.trim();
+   sentTime.textContent=new Intl.DateTimeFormat('pt-BR',{timeZone:zone,hour:'2-digit',minute:'2-digit'}).format(new Date());
+   bubble.hidden=false;end();
+  };
+  launch.addEventListener('click',()=>{if(!dialog.open){dialog.showModal();input.focus();end();}});
   $('pfQuickClose').addEventListener('click',()=>dialog.close());
   const resetConflict=()=>{confirmation=null;override.hidden=true;};
   dialog.addEventListener('close',()=>{resetConflict();launch.focus();});
@@ -60,6 +68,7 @@ const pfQuickExpense=(()=>{
   function saveMessage(confirmed=false){
    if(saving||!input.value.trim())return;
    const value=input.value,parsed=parse(value);
+   showSent(value);
    if(parsed.error){say(parsed.error);return;}
    const all=read(),row={id:crypto.randomUUID(),...parsed,value:parsed.cents/100,month:parsed.date.slice(0,7),
     source:'Chat do Personal',kind:'purchase',countAsExpense:true,category:category(parsed.description),createdAt:new Date().toISOString()};
