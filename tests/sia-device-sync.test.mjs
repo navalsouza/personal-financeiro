@@ -6,6 +6,7 @@ import {chromium} from 'playwright';
 const origin='https://personal-financeiro.pages.dev',key='personalFinanceiro.real.v1',account='ficticio';
 const html=readFileSync(new URL('../real/index.html',import.meta.url),'utf8');
 const app=readFileSync(new URL('../real/app-v17.js',import.meta.url),'utf8');
+const quick=readFileSync(new URL('../real/quick-expense-v1.js',import.meta.url),'utf8');
 const initial=vm.runInNewContext(app.slice(app.indexOf('const defaultState='),app.indexOf('let state=load();'))+';defaultState;');
 initial.profile.name='Anotação inicial fictícia';
 const marker='pf-real-snapshot-v1';
@@ -33,6 +34,7 @@ function device({viewport,local,base}){
    const req=route.request(),{pathname,origin:host}=new URL(req.url());
    if(host===origin&&pathname==='/real/')return route.fulfill({contentType:'text/html',body:html});
    if(host===origin&&pathname==='/real/app-v17.js')return route.fulfill({contentType:'application/javascript',body:app});
+   if(host===origin&&pathname==='/real/quick-expense-v1.js')return route.fulfill({contentType:'application/javascript',body:quick});
    if(host==='https://accounts.google.com'&&pathname==='/gsi/client')return route.fulfill({contentType:'application/javascript',body:`
     window.google={accounts:{oauth2:{
      initTokenClient:({callback})=>({requestAccessToken:()=>queueMicrotask(()=>callback({access_token:'token-ficticio',expires_in:3600}))}),
@@ -110,6 +112,16 @@ try{
  await settings(newDevice);
  await newDevice.locator('#pfCloudStatus').filter({hasText:/sem uma versão de referência/}).waitFor();
  assert.equal((await local(newDevice)).profile.name,unrelated.profile.name);
+ const fresh=await device({viewport:{width:390,height:844}});
+ await requireName(fresh,'Segunda mudança do computador');
+ await pc.getByRole('button',{name:'Lançar gasto'}).click();
+ await pc.getByRole('dialog').getByRole('textbox').fill('87,40 no mercado no Pix');
+ await pc.getByRole('dialog').getByRole('button',{name:'Lançar',exact:true}).click();
+ await pc.waitForFunction(k=>JSON.parse(localStorage.getItem(k+'.cloudBase'))?.id==='file-4',key);
+ await sync(fresh);
+ await fresh.waitForFunction(k=>JSON.parse(localStorage.getItem(k))?.transactions.some(x=>x.value===87.4&&x.source==='Chat do Personal'),key);
+ assert.equal((await local(fresh)).transactions.length,1);
+ assert.equal(drive.get('file-3').body.state.transactions.length,0);
  assert.deepEqual(dialogs,[],'no dialogs in normal sync or protected conflict');
 }finally{await browser.close();}
 console.log('Dois aparelhos: inicialização, envio e atualização automática, backup, rascunho e edições concorrentes sem sobrescrita.');

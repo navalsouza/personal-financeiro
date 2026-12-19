@@ -30,6 +30,10 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Testar painel SIA no celular e no computador
         run: node tests/sia-relay-browser.test.mjs
+      - name: Testar lançamento rápido no Personal
+        run: |
+          node tests/quick-expense.test.mjs
+          node tests/quick-expense-browser.test.mjs
       - name: Testar sincronização entre aparelhos autorizados
         run: node tests/sia-device-sync.test.mjs
       - name: Testar PDF e OCR reais com dados fictícios
