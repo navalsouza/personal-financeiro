@@ -1,5 +1,5 @@
-const model='onnx-community/whisper-tiny';
-const revision='ff4177021cc41f7db950912b73ea4fdf7d01d8e7';
+const model='onnx-community/whisper-small';
+const revision='36050c46d777d46dc4b5f43f6d90574fc38f8732';
 const maxSamples=16_000*16;
 
 let engine,busy=false;

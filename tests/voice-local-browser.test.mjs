@@ -59,7 +59,7 @@ try{
  await d.getByRole('button',{name:'Parar ditado'}).click();
  try{
   const result=d.locator('#pfQuickReply');
-  await page.waitForFunction(()=>/Texto transcrito|Não consegui|demorou demais|reconhecimento local não iniciou/.test(document.getElementById('pfQuickReply').textContent),{},{timeout:122000});
+  await page.waitForFunction(()=>/Texto transcrito|Não consegui|demorou demais|reconhecimento local não iniciou/.test(document.getElementById('pfQuickReply').textContent),{},{timeout:185000});
   assert.match(await result.textContent(),/Texto transcrito/);
  }
  catch(e){console.error({status:await d.locator('#pfQuickReply').textContent(),failures});throw e;}

@@ -117,7 +117,7 @@ const pfQuickCapture=(()=>{
    onText(text,before){
     if(input.value!==before){say('A voz não substituiu o texto que você digitou.');return;}
     const result=normalizeVoice(text);
-    if(result){setDraft(result,'voice');say('Texto transcrito. Confira e toque em enviar para lançar.');}
+    if(result){setDraft(result,'voice');say('Texto transcrito. Confira o valor e a forma de pagamento antes de enviar.');}
    }
   }):null;
   function menuState(open){menu.hidden=!open;attach.setAttribute('aria-expanded',String(open));}

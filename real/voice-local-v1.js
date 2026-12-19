@@ -54,7 +54,7 @@ const pfVoiceLocal=(()=>{
      worker=new Worker(workerURL,{type:'module',name:'personal-voz-local'});
      worker.onmessage=({data})=>{
       const now=session;if(!now||!current(now)||data?.id!==now.id)return;
-      if(data.stage==='model'){say('Preparando o reconhecimento local. Na primeira vez, o Personal baixa o modelo de voz. O áudio não sai do PC.');return;}
+      if(data.stage==='model'){say('Preparando o reconhecimento local. Na primeira vez, o Personal baixa o modelo de voz (cerca de 270 MB). O áudio não sai do PC.');return;}
       if(data.stage==='transcribe'){say('Transcrevendo neste computador…');return;}
       if(data.failed){fail(now,'Não consegui carregar ou executar o reconhecimento local.');return;}
       const result=typeof data.text==='string'?data.text.trim():'';
@@ -68,7 +68,7 @@ const pfVoiceLocal=(()=>{
       else{worker?.terminate();worker=null;}
      };
     }
-    s.timer=setTimeout(()=>fail(s,'O reconhecimento demorou demais.'),120_000);
+    s.timer=setTimeout(()=>fail(s,'O reconhecimento demorou demais.'),180_000);
     say('Preparando a transcrição local…');
     worker.postMessage({id:s.id,pcm},[pcm.buffer]);
    }catch{if(current(s))fail(s,'Não consegui processar o áudio do microfone.');}
