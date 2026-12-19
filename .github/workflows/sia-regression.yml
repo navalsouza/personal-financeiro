@@ -14,7 +14,9 @@ jobs:
         with:
           node-version: '22'
       - name: Testar menu SIA
-        run: node tests/sia-actions.test.mjs
+        run: |
+          node tests/sia-actions.test.mjs
+          node tests/sia-relay-panel.test.mjs
       - name: Verificar sintaxe
         run: |
           node --check real/app-v17.js
@@ -26,5 +28,7 @@ jobs:
         run: |
           npm install --no-save --package-lock=false playwright@1.56.1
           npx playwright install --with-deps chromium
+      - name: Testar painel SIA no celular e no computador
+        run: node tests/sia-relay-browser.test.mjs
       - name: Testar PDF e OCR reais com dados fictícios
         run: node tests/pdf-real.test.mjs
