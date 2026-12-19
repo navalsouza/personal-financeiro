@@ -93,7 +93,10 @@ const pfQuickCapture=(()=>{
   const attach=$('pfQuickAttach'),menu=$('pfQuickAttachMenu'),mic=$('pfQuickMic'),panel=$('pfQuickVoicePanel');
   if(!attach||!menu||!mic||!panel)return;
   const start=$('pfQuickVoiceStart'),voiceNote=$('pfQuickVoiceNote');
-  const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+  // Keep the Android renderer away from the browser speech service.
+  // Keyboard dictation is managed by Android and enters text like typing.
+  const android=/Android/i.test(navigator.userAgent)||navigator.userAgentData?.platform==='Android';
+  const Speech=android?null:(window.SpeechRecognition||window.webkitSpeechRecognition);
   const options={langs:['pt-BR'],processLocally:true};
   let job=0,reading=false,checking=false,active=null,watch=null,voiceMode='';
   function menuState(open){menu.hidden=!open;attach.setAttribute('aria-expanded',String(open));}
@@ -180,6 +183,11 @@ const pfQuickCapture=(()=>{
   async function chooseVoice(){
    if(checking||reading)return;
    if(active){stop(false);return;}
+   if(android){
+    menuState(false);panelState(false);input.focus();
+    say('No Android, toque no microfone do teclado para ditar. Confira o texto e toque em enviar.');
+    return;
+   }
    if(!Speech){say('Este navegador não oferece ditado no chat. Use o microfone do teclado ou digite.');return;}
    menuState(false);
    if(!panel.hidden){panelState(false);return;}
