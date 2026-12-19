@@ -6,7 +6,7 @@ const js=readFileSync(new URL('../real/app-v17.js',import.meta.url),'utf8');
 const sw=readFileSync(new URL('../real/sw.js',import.meta.url),'utf8');
 for(const id of ['pfActions','pfAddFile','pfSmartFile','importFile','pfGoogleHome'])assert.equal([...html.matchAll(new RegExp('id="'+id+'"','g'))].length,1);
 assert.match(html,/accept="\.json,\.pdf,\.csv,\.ofx,\.txt/);
-assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v28/);
+assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v29/);
 const start=js.indexOf('async function pfSmartKind('),end=js.indexOf("$('#pfAddFile').onclick=",start);
 assert.ok(start>=0&&end>start);
 const calls=[],ctx={toast:message=>calls.push(['message',message]),importLocalBackup:async f=>calls.push(['backup',f.name]),handleBankImport:async(f,kind)=>calls.push(['bank',f.name,kind]),render:()=>calls.push(['render']),page:'home'};
@@ -183,7 +183,8 @@ console.log('OCR: assinatura JPEG/PNG e documentos genéricos não tratados como
  values.delete('test');c.pfPersisted=null;assert.equal(c.pfLocalCheck().status,'empty');
  c.pfLoadError=true;assert.equal(c.pfLocalCheck().status,'blocked');
  assert.match(js,/data-action="pf-local-format"/);
- assert.match(js,/if\(await hash\(raw\)!==b.hash\)throw Error/);
+ assert.match(js,/const changed=b&&b.hash!==await hash\(raw\)/);
+ assert.match(js,/if\(changed&&!allowPending\)throw Error/);
  console.log('Conferência local: adaptação de formato com cópia original, divergências bloqueadas, referência remota intacta.');
 }
 
