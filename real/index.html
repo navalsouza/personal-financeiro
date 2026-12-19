@@ -25,6 +25,9 @@
 @media(max-width:600px){.pf-google-status{white-space:normal;text-align:center}}
 
 .pf-actions{position:relative}.pf-actions>summary{list-style:none;cursor:pointer;background:#0f172a;color:white;border-radius:10px;padding:10px 14px;font-weight:650}.pf-actions>summary::-webkit-details-marker{display:none}.pf-actions>summary:focus-visible{outline:3px solid #94a3b8;outline-offset:2px}.pf-action-items{position:absolute;right:0;top:calc(100% + 6px);z-index:8;background:white;border:1px solid var(--line);border-radius:12px;padding:7px;display:grid;gap:4px;width:min(250px,85vw);box-shadow:0 8px 24px #0f172a26}.pf-action-items button{text-align:left;border-color:transparent}.pf-actions:not([open]) .pf-action-items{display:none}@media(max-width:600px){.pf-action-items{left:0;right:auto}.top-actions{width:100%}}
+.pf-quick-launch{white-space:nowrap;background:#145648;color:#fff;border:0;border-radius:10px;padding:10px 13px;font-weight:700;min-height:44px;cursor:pointer}
+.pf-quick{border:1px solid #cbd5e1;border-radius:18px;padding:0;width:min(420px,calc(100% - 24px));max-height:calc(100dvh - 28px);color:#0f172a;background:#fff;box-shadow:0 16px 60px #0f172a40}
+.pf-quick::backdrop{background:#0f172a70}.pf-quick-head,.pf-quick-form{padding:14px 18px}.pf-quick-head{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#edf6f3}.pf-quick-head h2{font-size:18px;margin:0}.pf-quick-form p{margin:0 0 12px}.pf-quick-form input{width:100%;font-size:16px;margin-top:5px}.pf-quick-buttons{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.pf-quick-reply:not(:empty){background:#edf6f3;border-radius:12px;padding:10px;margin-top:12px;overflow-wrap:anywhere}.pf-quick [hidden]{display:none!important}
 </style>
 
 <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -44,6 +47,7 @@
       <header class="topbar">
         <div><h1 id="pageTitle">Início</h1><p id="pageSubtitle">Seu painel financeiro inteligente</p></div>
         <div class="top-actions">
+          <button id="pfQuickLaunch" type="button" class="pf-quick-launch" aria-haspopup="dialog">Lançar gasto</button>
           <button id="pfGoogleHome" class="ghost pf-google-status pf-google-off" type="button" data-action="pf-google-status">Conectar ao Google</button>
           
           <details id="pfActions" class="pf-actions"><summary>+ Ações</summary><div class="pf-action-items"><button type="button" class="ghost" id="pfAddFile">Adicionar arquivo</button><button class="ghost" data-action="add-income-entry">Registrar entrada</button><button class="ghost" data-action="add-expense">Nova despesa planejada</button><button class="ghost" data-action="quick-money">Dinheiro disponível</button><button class="ghost" data-action="quick-buy">Posso comprar?</button><button class="ghost" data-action="export">Exportar dados</button><button class="ghost" data-page="settings">Configurações</button></div></details><input id="pfSmartFile" type="file" accept=".json,.pdf,.csv,.ofx,.txt,application/json,application/pdf,text/csv,application/x-ofx,text/plain,image/jpeg,image/png,.jpg,.jpeg,.png" hidden>
@@ -56,6 +60,17 @@
   <div id="modalBackdrop" class="modal-backdrop hidden"><div id="modal" class="modal"></div></div>
   <div id="toast" class="toast hidden"></div>
 <script src="/real/install-v1.js"></script>
+<dialog id="pfQuickDialog" class="pf-quick" aria-labelledby="pfQuickTitle">
+    <div class="pf-quick-head"><h2 id="pfQuickTitle">Lançamento rápido</h2><button id="pfQuickClose" class="ghost" type="button">Fechar</button></div>
+    <form id="pfQuickForm" class="pf-quick-form">
+      <p>Diga quanto gastou e com o quê. Pode incluir Pix, débito, crédito ou dinheiro.</p>
+      <label for="pfQuickText">Seu gasto</label>
+      <input id="pfQuickText" maxlength="150" placeholder="87,40 no mercado no Pix" autocomplete="off" enterkeyhint="send">
+      <div class="pf-quick-buttons"><button id="pfQuickSend" class="primary" type="submit">Lançar</button><button id="pfQuickOverride" class="ghost" type="button" hidden>É outra compra, lançar</button><button id="pfQuickUndo" class="ghost" type="button" hidden>Desfazer último</button></div>
+      <p id="pfQuickReply" class="pf-quick-reply" role="status" aria-live="polite"></p>
+    </form>
+  </dialog>
+  <script src="/real/quick-expense-v1.js"></script>
 <script src="/real/app-v17.js"></script>
 </body>
 </html>
