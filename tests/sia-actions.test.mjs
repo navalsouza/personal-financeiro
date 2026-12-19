@@ -6,7 +6,7 @@ const js=readFileSync(new URL('../real/app-v17.js',import.meta.url),'utf8');
 const sw=readFileSync(new URL('../real/sw.js',import.meta.url),'utf8');
 for(const id of ['pfActions','pfAddFile','pfSmartFile','importFile','pfGoogleHome'])assert.equal([...html.matchAll(new RegExp('id="'+id+'"','g'))].length,1);
 assert.match(html,/accept="\.json,\.pdf,\.csv,\.ofx,\.txt/);
-assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v25/);
+assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v26/);
 const start=js.indexOf('async function pfSmartKind('),end=js.indexOf("$('#pfAddFile').onclick=",start);
 assert.ok(start>=0&&end>start);
 const calls=[],ctx={toast:message=>calls.push(['message',message]),importLocalBackup:async f=>calls.push(['backup',f.name]),handleBankImport:async(f,kind)=>calls.push(['bank',f.name,kind]),render:()=>calls.push(['render']),page:'home'};
@@ -269,10 +269,11 @@ console.log('OCR: assinatura JPEG/PNG e documentos genéricos não tratados como
  assert.throws(()=>c.pfFollowCandidate(state,pending,same),/conflitantes/);
  assert.equal(c.pfFollowCandidate(state,pending,{...same,exportedAt:'2026-12-18T13:00:00.000Z'}),null);
  assert.equal(JSON.stringify(state),before);
- assert.match(js,/pfCentralFollow=\{nonce,window:target,until:Date.now\(\)\+2\*60\*60\*1000\}/);
+ assert.match(js,/pfCentralFollow=\{nonce,window:target,until:Date.now\(\)\+2\*60\*60\*1000,automatic:true\}/);
  assert.match(js,/if\(follow&&!pfSameFollowValues\(pfCentralPending,x\)\)/);
  const receive=js.slice(js.indexOf('function pfReceiveFollow('),js.indexOf('function pfReviewFollow('));
  assert.ok(!/pfWriteLocal|pfCloud.changed|openModal/.test(receive));
+ assert.ok(receive.includes('if(saved)pfCommitCentralAutomatically(candidate)'));
  console.log('Acompanhamento: origem, janela, prazo, competência, atualizações pendentes e revisão sem gravação automática.');
 }
 
