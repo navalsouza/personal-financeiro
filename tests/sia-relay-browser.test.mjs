@@ -13,7 +13,7 @@ try {
    window.siaTest={storage:JSON.stringify(localStorage),tick:null};
    const setIntervalReal=window.setInterval.bind(window);
    window.setInterval=(fn,ms,...args)=>{
-    if(ms===60000)window.siaTest.tick=fn;
+    if(ms===60000)window.siaTest.tick??=fn;
     return setIntervalReal(fn,ms,...args);
    };
   });

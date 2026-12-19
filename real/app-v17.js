@@ -39,7 +39,8 @@ const defaultState={
 };
 
 let state=load();
-let page='home';
+let page='home',pfOpenDraft=false;
+document.getElementById('content').addEventListener('input',()=>{pfOpenDraft=true;});
 
 function clone(x){return JSON.parse(JSON.stringify(x))}
 
@@ -285,6 +286,7 @@ function level(s){if(s<=10)return'Sobrevivência';if(s<=20)return'Emergência';i
 const pages=[['home','Início'],['income','Rendas'],['budget','Orçamento'],['debts','Dívidas'],['goals','Metas'],['investments','Investimentos'],['patrimony','Patrimônio'],['calendar','Calendário'],['simulator','Simulador'],['importer','Importar'],['reports','Relatórios'],['personal','Personal'],['settings','Configurações']];
 function nav(){$('#nav').innerHTML=pages.map(([id,n])=>`<button class="${page===id?'active':''}" data-page="${id}">${n}</button>`).join('')}
 function render(){
+ pfOpenDraft=false;
  nav();
  const titles={home:['Início','Seu painel financeiro inteligente'],income:['Rendas','Fontes fixas, variáveis, extras e da barraca'],budget:['Orçamento','Planejamento e dinheiro livre'],debts:['Dívidas','Quitação inteligente'],goals:['Metas','Objetivos e prioridades'],investments:['Investimentos','Aportes e crescimento'],patrimony:['Patrimônio','Ativos, dívidas e independência'],calendar:['Calendário','Entradas e compromissos'],simulator:['Simulador','Teste decisões antes de agir'],importer:['Importar','Extratos, faturas, CSV e OFX'],reports:['Relatórios','Sua evolução financeira'],personal:['Personal','Sua próxima melhor decisão'],settings:['Configurações','Perfil, integração e dados']};
  $('#pageTitle').textContent=titles[page][0];$('#pageSubtitle').textContent=titles[page][1];pfRenderHtml($('#content'),views[page]());bind();pfCloud.refresh();pfSiaRelay.mount();
@@ -577,7 +579,7 @@ async function handleBankImport(file,kind){const st=$('#importStatus');try{if(st
 function reports(){return `<div class="grid">${card('Score',`<div class="kpi">${score()}/100</div>`,3)}${card('Taxa de sobra',`<div class="kpi">${pct(cashflow()/(planningIncome()||1)*100)}</div>`,3)}${card('Reserva',`<div class="kpi">${monthsReserve().toFixed(1)} meses</div>`,3)}${card('Patrimônio',`<div class="kpi">${money(netWorth())}</div>`,3)}${card('Recebido no mês',`<div class="kpi">${money(receivedIncome())}</div><p class="muted">Entradas efetivamente registradas.</p>`,4)}${card('Renda de planejamento',`<div class="kpi">${money(planningIncome())}</div><p class="muted">Valor conservador usado nas decisões.</p>`,4)}${card('Fontes ativas',`<div class="kpi">${activeSources().length}</div><p class="muted">Fixas, variáveis, negócio e outras.</p>`,4)}${card('Gastos importados',`<div class="kpi">${money(actualSpending())}</div><p class="muted">Movimentações confirmadas neste mês.</p>`,4)}${state.businessData?.lastSync?card('Faturamento da Barraca',`<div class="kpi">${money(state.businessData.barracaRevenue)}</div><p class="muted">Receita bruta do negócio no mês.</p>`,4):''}${state.businessData?.lastSync?card('Barraca após estoque',`<div class="kpi">${money(state.businessData.adjustedProfit)}</div><p class="muted">${money(state.businessData.barracaProfit)} − ${money(state.settings.businessDiscountMode==='consumo'?state.businessData.stockConsumption:state.businessData.stockPurchases)} de estoque (${state.settings.businessDiscountMode==='consumo'?'consumo':'compras'}).</p>`,4):''}${state.businessData?.lastSync?card('Compras do estoque',`<div class="kpi">${money(state.businessData.stockPurchases)}</div><p class="muted">Saída de caixa do negócio no mês.</p>`,4):''}<div class="card span-12"><h3>Resumo executivo</h3><p>${recommendation().text}</p><p class="muted">Use Exportar dados para manter um backup JSON do seu histórico local.</p></div></div>`}
 function recommendation(){if(cashflow()<0)return{title:'Sair do déficit',text:`Seu orçamento está negativo em ${money(Math.abs(cashflow()))}. Priorize reduzir despesas ajustáveis e evitar novas parcelas.`};if(state.debts.some(x=>['Rotativo','Cheque especial'].includes(x.type)))return{title:'Eliminar dívida crítica',text:'Há dívida de custo alto. Preserve uma reserva mínima e direcione a maior parte da sobra para essa dívida.'};if(monthsReserve()<(state.settings.emergencyMonths||6))return{title:'Fortalecer a reserva',text:`Sua reserva cobre ${monthsReserve().toFixed(1)} meses. A meta atual é ${state.settings.emergencyMonths||6} meses.`};if(sum(state.investments,'monthly')===0)return{title:'Começar aportes',text:'Sua base financeira permite considerar um aporte recorrente alinhado aos seus objetivos.'};return{title:'Acelerar patrimônio',text:'Sua estrutura principal está saudável. Direcione a sobra entre investimentos e metas prioritárias.'}}
 function personal(){const r=recommendation(),free=Math.max(0,cashflow()),resNeed=Math.max(0,essential()*(state.settings.emergencyMonths||6)-reserve());let plan=[];if(state.debts.some(x=>['Rotativo','Cheque especial'].includes(x.type))){plan=[['Dívida crítica',free*.7],['Reserva',free*.2],['Livre',free*.1]]}else if(resNeed>0){plan=[['Reserva',free*.6],['Meta principal',free*.25],['Livre',free*.15]]}else{plan=[['Investimentos',free*.6],['Metas',free*.25],['Livre',free*.15]]}return `<div class="grid"><div class="card span-8"><span class="badge">PRIORIDADE ATUAL</span><h2>${r.title}</h2><p>${r.text}</p><h3>Distribuição sugerida da sobra</h3><table>${plan.map(([n,v])=>`<tr><td>${n}</td><td><strong>${money(v)}</strong></td></tr>`).join('')}</table><h3>Como a renda é tratada</h3><p class="muted">O plano usa ${money(planningIncome())} como renda mensal conservadora. Entradas eventuais são consideradas bônus e não aumentam automaticamente seu padrão de gastos.</p></div>${card('Score atual',`<div class="kpi">${score()}</div><p>${level(score())}</p>`,4)}${card('Missão 1',`<strong>${r.title}</strong><p class="muted">Conclua esta ação antes de aumentar a complexidade do plano.</p>`,4)}${card('Missão 2',`<strong>Revisar renda variável</strong><p class="muted">Atualize Barraca e outras fontes para manter a média conservadora realista.</p>`,4)}${card('Missão 3',`<strong>Atualizar metas</strong><p class="muted">Defina valor e prazo para o objetivo principal.</p>`,4)}</div>`}
-function settings(){return `<div class="grid"><div class="card span-8"><h3>Perfil</h3><div class="form-grid"><label>Nome<input id="setName" value="${state.profile.name||''}"></label><label>Dependentes<input id="setDeps" type="number" value="${state.profile.dependents||0}"></label><label>Tipo geral de renda<select id="setIncomeType"><option ${state.profile.incomeType==='Fixa'?'selected':''}>Fixa</option><option ${state.profile.incomeType==='Variável'?'selected':''}>Variável</option><option ${state.profile.incomeType==='Mista'?'selected':''}>Mista</option></select></label><label>Meta reserva (meses)<input id="setMonths" type="number" value="${state.settings.emergencyMonths||6}"></label></div><button class="primary" data-action="save-settings">Salvar</button></div><div class="card span-4"><h3>Dados</h3><p class="muted">Os dados reais ficam neste navegador e podem ser enviados manualmente ao Drive. Guarde também backups JSON fora dele; limpar o navegador pode apagar a cópia local.</p><button class="ghost" data-action="export">Exportar JSON</button> <button class="ghost" data-action="pf-import-backup">Baixar backup anterior à importação</button> <button class="ghost danger" data-action="reset">Apagar dados locais</button></div><div class="card span-12">${pfLocalCheckHTML()}<h3>Google Drive — dados reais</h3><p id="pfCloudStatus" role="status" aria-live="polite" style="padding:12px;border:1px solid #cbd5e1;border-radius:9px;background:#f8fafc;overflow-wrap:anywhere;font-weight:600"></p><p class="muted">Envio manual autorizado por você. Cada envio cria uma nova versão privada no Drive da conta vinculada. O histórico de teste não será utilizado. O envio automático é a preferência inicial e é retomado após conexão e conferência de versões. Você pode desativá-lo. Funciona apenas enquanto esta página estiver aberta, conectada e autorizada. Não baixa nem substitui dados locais automaticamente.</p><div class="row"><button class="ghost pf-google-status pf-google-off" id="pfGoogleSettings" data-action="pf-google-status" type="button">Conectar ao Google</button><button class="ghost" id="pfCloudSend" data-action="pf-cloud-send" disabled>Enviar dados reais ao Drive</button><button class="ghost" id="pfCloudReceive" data-action="pf-cloud-receive" disabled>Carregar versão atual</button><button class="ghost" id="pfCloudHistory" data-action="pf-cloud-history" disabled>Atualizar histórico</button><button class="ghost" id="pfCloudDisconnect" data-action="pf-cloud-disconnect" disabled>Desconectar</button></div><div class="form-grid"><label class="full">Histórico de versões reais<select id="pfCloudVersions" disabled></select></label></div><div class="row"><button class="ghost" id="pfCloudRestore" data-action="pf-cloud-restore" disabled>Restaurar versão selecionada</button><button class="ghost" id="pfCloudExportVersion" data-action="pf-cloud-export-version" disabled>Baixar versão selecionada (JSON)</button><button class="ghost" data-action="pf-cloud-backup">Baixar backup anterior à restauração</button><button class="ghost pf-google-status pf-google-off" id="pfCloudAuto" data-action="pf-cloud-auto" type="button" disabled>Ativar envio automático</button></div><p class="muted mini">Em caso de conflito, preserve os dados locais com Exportar dados. As integrações Barraca e Estoque continuam bloqueadas.</p></div></div>`}
+function settings(){return `<div class="grid"><div class="card span-8"><h3>Perfil</h3><div class="form-grid"><label>Nome<input id="setName" value="${state.profile.name||''}"></label><label>Dependentes<input id="setDeps" type="number" value="${state.profile.dependents||0}"></label><label>Tipo geral de renda<select id="setIncomeType"><option ${state.profile.incomeType==='Fixa'?'selected':''}>Fixa</option><option ${state.profile.incomeType==='Variável'?'selected':''}>Variável</option><option ${state.profile.incomeType==='Mista'?'selected':''}>Mista</option></select></label><label>Meta reserva (meses)<input id="setMonths" type="number" value="${state.settings.emergencyMonths||6}"></label></div><button class="primary" data-action="save-settings">Salvar</button></div><div class="card span-4"><h3>Dados</h3><p class="muted">Os dados reais ficam neste navegador e podem ser enviados manualmente ao Drive. Guarde também backups JSON fora dele; limpar o navegador pode apagar a cópia local.</p><button class="ghost" data-action="export">Exportar JSON</button> <button class="ghost" data-action="pf-import-backup">Baixar backup anterior à importação</button> <button class="ghost danger" data-action="reset">Apagar dados locais</button></div><div class="card span-12">${pfLocalCheckHTML()}<h3>Google Drive — dados reais</h3><p id="pfCloudStatus" role="status" aria-live="polite" style="padding:12px;border:1px solid #cbd5e1;border-radius:9px;background:#f8fafc;overflow-wrap:anywhere;font-weight:600"></p><p class="muted">Envio manual autorizado por você. Cada envio cria uma nova versão privada no Drive da conta vinculada. O histórico de teste não será utilizado. A sincronização é automática nos aparelhos autorizados e conectados. Se houver versões concorrentes ou alterações locais e remotas ao mesmo tempo, as cópias são preservadas e nada é substituído.</p><div class="row"><button class="ghost pf-google-status pf-google-off" id="pfGoogleSettings" data-action="pf-google-status" type="button">Conectar ao Google</button><button class="ghost" id="pfCloudSend" data-action="pf-cloud-send" disabled>Enviar dados reais ao Drive</button><button class="ghost" id="pfCloudReceive" data-action="pf-cloud-receive" disabled>Carregar versão atual</button><button class="ghost" id="pfCloudHistory" data-action="pf-cloud-history" disabled>Atualizar histórico</button><button class="ghost" id="pfCloudDisconnect" data-action="pf-cloud-disconnect" disabled>Desconectar</button></div><div class="form-grid"><label class="full">Histórico de versões reais<select id="pfCloudVersions" disabled></select></label></div><div class="row"><button class="ghost" id="pfCloudRestore" data-action="pf-cloud-restore" disabled>Restaurar versão selecionada</button><button class="ghost" id="pfCloudExportVersion" data-action="pf-cloud-export-version" disabled>Baixar versão selecionada (JSON)</button><button class="ghost" data-action="pf-cloud-backup">Baixar backup anterior à restauração</button> <button class="ghost" data-action="pf-cloud-auto-backup">Baixar cópia antes da atualização automática</button><button class="ghost pf-google-status pf-google-off" id="pfCloudAuto" data-action="pf-cloud-auto" type="button" disabled>Ativar sincronização automática</button></div><p class="muted mini">Em caso de conflito, preserve os dados locais com Exportar dados. As integrações Barraca e Estoque continuam bloqueadas.</p></div></div>`}
 function listRows(arr,type){if(!arr.length)return'<p class="muted">Nenhum item cadastrado.</p>';return `<table>${arr.map(x=>`<tr><td><strong>${x.name||x.type||'Item'}</strong><div class="mini muted">${x.cat||x.type||x.priority||''}</div></td><td>${money(x.value??x.balance??x.target??0)}</td><td><button class="ghost" data-delete="${type}:${x.id}">Excluir</button></td></tr>`).join('')}</table>`}
 const views={home,income,budget,debts:debtsView,goals,investments,patrimony,calendar,simulator,importer,reports,personal,settings};
 
@@ -649,6 +651,7 @@ function action(a){
  if(a==='pf-cloud-history')return pfCloud.history();
  if(a==='pf-cloud-restore')return pfCloud.receive(true);
  if(a==='pf-cloud-backup')return pfCloud.downloadBackup();
+ if(a==='pf-cloud-auto-backup')return pfCloud.downloadBackup(true);
  if(a==='pf-cloud-export-version')return pfCloud.exportVersion();
  if(a==='pf-cloud-auto')return pfCloud.toggleAuto();
  if(a==='close')return closeModal();
@@ -995,10 +998,10 @@ function pfVersionHead(files){
 const pfCloud=(()=>{
  const scope='https://www.googleapis.com/auth/drive.file', marker='pf-real-snapshot-v1', api='https://www.googleapis.com/drive/v3', origin='https://personal-financeiro.pages.dev';
  const clientId='813189699634-kavqlsrb1sa3m0aeb5anhahd2oqhh6ba.apps.googleusercontent.com';
- const baseKey=KEY+'.cloudBase', backupKey=KEY+'.beforeCloudRestore', accountKey=KEY+'.cloudAccount',autoPrefKey=KEY+'.cloudAutoPreference',reconnectKey=KEY+'.cloudReconnectPreference';
+ const baseKey=KEY+'.cloudBase', backupKey=KEY+'.beforeCloudRestore', accountKey=KEY+'.cloudAccount',autoPrefKey=KEY+'.cloudAutoPreference',reconnectKey=KEY+'.cloudReconnectPreference',autoBackupKey=KEY+'.beforeAutoReceive';
  const autoWanted=()=>localStorage.getItem(autoPrefKey)!=='off';
  let attempt=0;
- let token=null,expires=0,account='',verified=false,connecting=false,busy=false,auto=false,timer=0,expiryTimer=0,stale=false,msg='Aguardando conexão Google.',versions=[],head=null;
+ let token=null,expires=0,account='',verified=false,connecting=false,busy=false,auto=false,timer=0,expiryTimer=0,stale=false,autoHeld=false,watching=false,msg='Aguardando conexão Google.',versions=[],head=null;
  const el=id=>document.getElementById(id);
  const current=()=>JSON.stringify(state);
  const authorized=()=>location.origin===origin&&!!token&&Date.now()<expires&&!pfLoadError;
@@ -1015,8 +1018,8 @@ const pfCloud=(()=>{
    const b=el(id);if(!b)continue;
    const active=auto&&isConnected();
    b.className='ghost pf-google-status '+(active?'pf-google-on':'pf-google-off');
-   b.textContent=active?'Envio automático ativo':'Ativar envio automático';
-   b.title=active?'Clique para desativar o envio automático':!isConnected()?'Conecte ao Google primeiro':versions.length&&!head?'Conflito de versões: consulte Configurações':'Clique para ativar o envio automático e lembrar sua preferência';
+   b.textContent=active?'Sincronização automática ativa':'Ativar sincronização automática';
+   b.title=active?'Clique para desativar a sincronização automática':!isConnected()?'Conecte ao Google primeiro':versions.length&&!head?'Conflito de versões: consulte Configurações':'Clique para ativar a sincronização automática e lembrar sua preferência';
    b.disabled=!allowed||!isConnected()||!!(versions.length&&!head);
    b.setAttribute('aria-pressed',String(active));
   }
@@ -1040,7 +1043,7 @@ const pfCloud=(()=>{
  function localUnchanged(raw){return current()===raw&&localStorage.getItem(KEY)===pfPersisted&&!stale&&!pfLoadError}
  async function request(url,options={}){
   if(!authorized()||stale||(account&&localStorage.getItem(accountKey)&&localStorage.getItem(accountKey)!==account))throw Error('Conecte novamente no endereço oficial.');
-  const response=await fetch(url,{...options,headers:{...options.headers,Authorization:'Bearer '+token},cache:'no-store',redirect:'error'});
+  const response=await fetch(url,{...options,headers:{...options.headers,Authorization:'Bearer '+token},cache:'no-store',redirect:'error',...(!options.method?{signal:AbortSignal.timeout(15000)}:{})});
   if(!response.ok){if(response.status===401){token=null;expires=0;stopAuto()}throw Error('Google Drive: HTTP '+response.status)}
   return response.json();
  }
@@ -1122,7 +1125,7 @@ const pfCloud=(()=>{
    if(!h&&b?.account===account&&b.id)throw Error('Histórico remoto desapareceu. Envio interrompido.');
    if(!h&&(pfPersisted===null||!Object.keys(defaultState).some(k=>Array.isArray(defaultState[k])&&data[k].length)&&!data.profile.name&&!data.profile.income))throw Error('Não há registros locais para iniciar o histórico. Importe seu backup original no computador primeiro.');
    if(automatic&&(!b||b.account!==account||!h||b.id!==h.id))throw Error('Envio automático exige uma versão previamente sincronizada.');
-   if(h&&b.hash===digest){say('Sem alterações desde a última sincronização.');if(!automatic&&autoWanted())await resumeAuto(h);if(!automatic)alert(msg);return}
+   if(h&&b.hash===digest){say('Sem alterações desde a última sincronização.');if(!automatic&&autoWanted()){autoHeld=false;await resumeAuto(h);}if(!automatic)alert(msg);return}
    if(!localUnchanged(raw)||(automatic&&pfPersisted!==raw))throw Error('Os dados locais mudaram ou não foram salvos. Exporte uma cópia e confira antes de enviar.');
    if(automatic&&!auto)return;
    const parent=h?.id||'root',nonce=crypto.randomUUID();
@@ -1137,15 +1140,15 @@ const pfCloud=(()=>{
    if(JSON.stringify(checked)!==JSON.stringify(data))throw Error('Conteúdo da versão não confirmado.');
    const latest=await list();if(latest?.id!==f.id)throw Error('Outra versão apareceu. Cópias preservadas; envio interrompido.');
    setBase(f.id,digest);
-   say('Nova versão financeira salva e conferida no Drive.'+(current()!==raw?' Há alterações locais posteriores.':''));if(!automatic&&autoWanted())await resumeAuto(latest);if(!automatic)alert(msg);
+   say('Nova versão financeira salva e conferida no Drive.'+(current()!==raw?' Há alterações locais posteriores.':''));if(!automatic&&autoWanted()){autoHeld=false;await resumeAuto(latest);}if(!automatic)alert(msg);
   }catch(e){stopAuto();say('Envio bloqueado: '+e.message);if(!automatic)alert(msg)}finally{finish()}
  }
  function schedule(){
-  if(!auto||!authorized()||!account||stale||busy)return;
+  if(!auto||!isConnected()||busy)return;
   clearTimeout(timer);timer=setTimeout(()=>send(true),12000);
  }
  function changed(){if(auto){say('Alterações salvas no aparelho. Backup pendente.');schedule()}}
- function pauseOnError(){stopAuto();say('Falha no salvamento local. Envio automático desativado. Exporte uma cópia.');}
+ function pauseOnError(){autoHeld=true;stopAuto();say('Falha no salvamento local. Sincronização pausada. Exporte uma cópia.');}
  async function history(){
   if(busy||!authorized()||!account||stale)return;
   busy=true;say('Consultando versões...');
@@ -1172,27 +1175,66 @@ const pfCloud=(()=>{
    setBase(h.id,f.id===h.id?digest:'');
    try{pfWriteLocal(next)}catch(e){if(previousBase===null)localStorage.removeItem(baseKey);else localStorage.setItem(baseKey,previousBase);throw e}
    state=next;
-   render();say('Versão financeira restaurada. Backup local anterior preservado.'+(f.id===h.id?'':' Versão histórica carregada; envie manualmente se quiser criar uma nova versão.'));if(f.id===h.id&&autoWanted())await resumeAuto(h);alert(msg+' Confira seus registros no menu Início.');
+   render();say('Versão financeira restaurada. Backup local anterior preservado.'+(f.id===h.id?'':' Versão histórica carregada; envie manualmente se quiser criar uma nova versão.'));if(f.id===h.id&&autoWanted()){autoHeld=false;await resumeAuto(h);}else autoHeld=true;alert(msg+' Confira seus registros no menu Início.');
   }catch(e){say('Restauração bloqueada: '+e.message);alert(msg)}finally{finish()}
  }
- async function resumeAuto(h){
-  if(!autoWanted()||!isConnected())return false;
+ const editing=()=>pfOpenDraft||!!el('modalBackdrop')&&!el('modalBackdrop').classList.contains('hidden');
+ const maySync=()=>autoWanted()&&!autoHeld&&isConnected();
+ async function resumeAuto(h,allowPending=false){
+  if(!maySync())return false;
+  const raw=current(),baseRaw=localStorage.getItem(baseKey),b=base();
+  const stillLocal=()=>localUnchanged(raw)&&localStorage.getItem(baseKey)===baseRaw&&maySync();
   try{
-   const raw=current(),b=base();
-   if(!h||!b||b.account!==account||b.id!==h.id||!b.hash)throw Error('Envie ou carregue a versão atual antes de ativar o automático. Preserve alterações locais com Exportar dados.');
-   if(!localUnchanged(raw)||pfPersisted!==raw)throw Error('Dados locais não conferidos. Salve ou recarregue antes de ativar.');
-   if(await hash(raw)!==b.hash)throw Error('Há alterações locais pendentes. Envie manualmente antes de ativar o automático.');
-   if(!localUnchanged(raw)||!isConnected()||!autoWanted())throw Error('Condição de sincronização mudou. Confira novamente.');
-   auto=true;say('Envio automático ativo. Próximas alterações salvas serão enviadas após cerca de 12 segundos.');return true;
-  }catch(e){stopAuto();say('Automático pausado: '+e.message);return false}
+   if(!h)throw Error(versions.length?'Há versões concorrentes no Drive. Nenhuma cópia foi substituída.':'Crie a primeira cópia no Drive para sincronizar outros aparelhos.');
+   const cleanDisk=pfPersisted===raw,pristine=pfPersisted===null&&raw===JSON.stringify(defaultState);
+   if(!stillLocal()||(!cleanDisk&&!pristine))throw Error('Registros locais não conferidos. Nenhuma cópia foi substituída.');
+   if(!b&&!pristine)throw Error('Este aparelho tem dados sem uma versão de referência. Nenhuma cópia foi substituída.');
+   if(b&&(b.account!==account||!b.id||!b.hash||!versions.some(f=>f.id===b.id)))throw Error('Referência anterior não confirmada. Nenhuma cópia foi substituída.');
+   const changed=b&&b.hash!==await hash(raw);
+   if(!stillLocal())throw Error('Os dados mudaram durante a conferência. Tentaremos novamente.');
+   if(b?.id===h.id){
+    if(changed&&!allowPending)throw Error('Há alterações locais pendentes. Nenhuma cópia foi substituída.');
+    auto=true;
+    if(!allowPending)say('Sincronização automática ativa neste aparelho.');
+    return true;
+   }
+   if(changed)throw Error('Outro aparelho enviou uma versão e este também tem alterações. As duas cópias foram preservadas.');
+   if(editing())return false;
+   const next=await read(h);
+   const old=JSON.parse(raw);
+   // Legacy connector addresses were never sent to Drive; preserve the local copy, disabled.
+   for(const key of ['driveUrl','barracaUrl','lastDriveSync'])next.settings[key]=old.settings[key];
+   const digest=await hash(JSON.stringify(next));
+   const latest=await list();
+   if(latest?.id!==h.id||!stillLocal())throw Error('A versão mudou durante a consulta. Tentaremos novamente.');
+   if(editing())return false;
+   if(!pristine){
+    localStorage.setItem(autoBackupKey,raw);
+    if(localStorage.getItem(autoBackupKey)!==raw)throw Error('Cópia de recuperação não confirmada.');
+   }
+   setBase(h.id,digest);
+   try{pfWriteLocal(next)}catch(e){if(baseRaw===null)localStorage.removeItem(baseKey);else localStorage.setItem(baseKey,baseRaw);throw e}
+   state=next;auto=true;render();
+   say('Recebido de outro aparelho em '+new Date().toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+' (Brasília).');
+   return true;
+  }catch(e){stopAuto();say('Sincronização pausada: '+e.message);return false}
+ }
+ async function poll(){
+  if(busy||document.hidden||!maySync())return;
+  const wasActive=auto;
+  busy=true;
+  try{await resumeAuto(await list(true),wasActive)}
+  catch(e){if(!authorized())stopAuto();say('Não foi possível consultar o Drive. A sincronização será tentada novamente.')}
+  finally{finish()}
  }
  async function toggleAuto(){
   if(busy||!isConnected())return;
-  if(auto){localStorage.setItem(autoPrefKey,'off');stopAuto();say('Envio automático desativado por você. Preferência salva.');return}
-  localStorage.setItem(autoPrefKey,'on');busy=true;say('Conferindo a versão de referência...');
+  if(auto){localStorage.setItem(autoPrefKey,'off');stopAuto();say('Sincronização automática desativada por você.');return}
+  localStorage.setItem(autoPrefKey,'on');autoHeld=false;busy=true;say('Conferindo a versão de referência...');
   try{await resumeAuto(await list());}catch(e){stopAuto();say('Ativação bloqueada: '+e.message)}finally{finish()}
  }
  function startup(){
+  if(!watching){watching=true;setInterval(()=>void poll(),60000);}
   if(!localStorage.getItem(accountKey)||localStorage.getItem(reconnectKey)==='off'||pfLoadError)return;
   let checks=0;
   const ready=()=>{if(busy||isConnected()||localStorage.getItem(reconnectKey)==='off')return;if(window.google?.accounts?.oauth2){connect(true);return}if(++checks<20)setTimeout(ready,500);else say('Clique em Conectar ao Google para iniciar a sessão.');};
@@ -1205,16 +1247,16 @@ const pfCloud=(()=>{
    const data=await read(f);pfDownloadJson(JSON.stringify(data,null,2),'personal-financeiro-real-versao-'+f.id.slice(-8)+'.json');say('Versão baixada sem alterar os dados locais ou o Drive.');
   }catch(e){say('Falha: '+e.message)}finally{finish()}
  }
- function downloadBackup(){
-  const raw=localStorage.getItem(backupKey);if(!raw){say('Ainda não há backup de recuperação neste navegador.');return}
-  const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='personal-financeiro-real-antes-restauracao.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ function downloadBackup(automatic=false){
+  const raw=automatic?localStorage.getItem(autoBackupKey):localStorage.getItem(backupKey)??localStorage.getItem(autoBackupKey);if(!raw){say('Ainda não há backup de recuperação neste navegador.');return}
+  const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=automatic?'personal-financeiro-real-antes-sincronizacao.json':'personal-financeiro-real-antes-restauracao.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }
  function disconnect(){if(busy)return;localStorage.setItem(reconnectKey,'off');++attempt;stopAuto();clearTimeout(expiryTimer);token=null;expires=0;account='';verified=false;say('Sessão encerrada. Nenhum arquivo foi excluído.')}
  window.addEventListener('storage',e=>{if(e.key===KEY||e.key===baseKey||e.key===accountKey||e.key===null){stale=true;stopAuto();say('Outra aba alterou os dados. Recarregue esta página antes de sincronizar.')}});
- window.addEventListener('offline',()=>{stopAuto();say('Sem internet. Dados locais preservados; automático desativado.')});
- window.addEventListener('online',()=>{if(isConnected())say('Internet restabelecida. Conta Google autorizada; automático permanece desativado.');else refresh()});
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
- function pauseForImport(){if(busy||stale)throw Error('Aguarde a sincronização ou recarregue a página se outra aba alterou os dados.');stopAuto();say('Envio automático pausado após alteração local.');}
+ window.addEventListener('offline',()=>{clearTimeout(timer);say('Sem internet. Dados locais preservados; a consulta será retomada ao voltar.');});
+ window.addEventListener('online',()=>{refresh();void poll()});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();void poll()}});
+ function pauseForImport(){if(busy||stale)throw Error('Aguarde a sincronização ou recarregue a página se outra aba alterou os dados.');autoHeld=true;stopAuto();say('Sincronização pausada após restauração ou redefinição local.');}
  return {connect,send,receive,history,toggleAuto,downloadBackup,disconnect,refresh,changed,pauseForImport,exportVersion,pauseOnError,isConnected,startup};
 })();
 render();
