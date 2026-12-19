@@ -10,6 +10,10 @@ CREATE TABLE IF NOT EXISTS pf_wa_intake (
   recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   pilot INTEGER NOT NULL DEFAULT 0 CHECK (pilot IN (0,1)),
   receipt TEXT NOT NULL DEFAULT 'ready' CHECK (receipt IN ('ready','claimed','sent','unconfirmed')),
+  receipt_http INTEGER CHECK (receipt_http BETWEEN 100 AND 599),
+  receipt_code INTEGER,
+  receipt_subcode INTEGER,
+  receipt_outcome TEXT CHECK (receipt_outcome IN ('accepted','provider_http','transport','invalid_response')),
   CHECK (
     (status='saved' AND cents IS NOT NULL AND description IS NOT NULL AND category IS NOT NULL AND payment IS NOT NULL AND purchase_date IS NOT NULL)
     OR (status='clarify' AND cents IS NULL AND description IS NULL AND category IS NULL AND payment IS NULL AND purchase_date IS NULL)

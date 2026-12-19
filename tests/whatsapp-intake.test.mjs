@@ -62,6 +62,7 @@ failed.env.PF_WA_ENABLED='false';
 assert.equal((await failed.query()).status,404);
 const pilot=fixture();
 pilot.env.PF_WA_MODE='pilot';
+pilot.env.PF_WA_PILOT_RECEIPT_DIAGNOSTICS='true';
 const atOffset=offset=>new Date(at+offset).toISOString().replace(/\.\d{3}Z$/,'Z');
 pilot.env.PF_WA_PILOT_UNTIL=atOffset(-20000);
 assert.equal((await pilot.deliver('expired', 'TESTE 87,40 mercado no Pix.')).status,200);
@@ -85,6 +86,17 @@ pilot.db.prepare("UPDATE pf_wa_intake SET recorded_at='2020-01-01T12:00:00.000Z'
 await pilot.worker.scheduled({},pilot.env);
 const retained=pilot.db.prepare('SELECT pilot,status FROM pf_wa_intake ORDER BY pilot').all();
 assert.deepEqual(retained.map(x=>[x.pilot,x.status]),[[0,'clarify'],[1,'saved']]);
+assert.deepEqual(pilot.db.prepare("SELECT receipt,receipt_http,receipt_code,receipt_subcode,receipt_outcome FROM pf_wa_intake WHERE pilot=1").all().map(Object.values),[['sent',200,null,null,'accepted']]);
+const envelope=[['provider_http',()=>Response.json({error:{code:190,error_subcode:463,message:'PRIVATE_DO_NOT_STORE'}},{status:401}),401,190,463],['invalid_response',()=>Response.json({success:true}),200,null,null],['transport',()=>{throw Error('PRIVATE_DO_NOT_STORE')},null,null,null]];
+for(const [outcome,graphResponse,status,code,subcode] of envelope){
+ const diag=fixture({graphResponse});
+ Object.assign(diag.env,{PF_WA_MODE:'pilot',PF_WA_PILOT_UNTIL:atOffset(3600000),PF_WA_PILOT_RECEIPT_DIAGNOSTICS:'true'});
+ assert.equal((await diag.deliver('diag','TESTE 87,40 mercado no Pix.')).status,200);
+ assert.equal((await diag.deliver('diag','TESTE 87,40 mercado no Pix.')).status,200);
+ assert.equal(diag.receipts.length,1);
+ assert.deepEqual(Object.values(diag.db.prepare('SELECT status,receipt,receipt_http,receipt_code,receipt_subcode,receipt_outcome FROM pf_wa_intake').get()),['saved','unconfirmed',status,code,subcode,outcome]);
+ assert.ok(!JSON.stringify(diag.db.prepare('SELECT * FROM pf_wa_intake').get()).includes('PRIVATE_DO_NOT_STORE'));
+}
 const publicNotice=()=>pilot.worker.fetch(new Request(api+'/privacidade'),pilot.env);
 assert.equal((await publicNotice()).status,404);
 pilot.env.PF_WA_PUBLIC_CONTACT='contato@example.invalid';

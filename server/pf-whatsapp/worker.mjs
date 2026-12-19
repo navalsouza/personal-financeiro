@@ -72,22 +72,41 @@ async function save(db,msg,pilot){
  await db.prepare(sql).bind(...fields).run();
  return id;
 }
-async function sendReceipt(db,id,msg,env,send){
+function responseCode(value){
+ return Number.isSafeInteger(value)&&value>0&&value<=2147483647?value:null;
+}
+async function sendReceipt(db,id,msg,env,send,pilot){
  if(env.PF_WA_RECEIPTS!=='true')return;
  const row=await db.prepare("UPDATE pf_wa_intake SET receipt='claimed' WHERE event_id=? AND receipt='ready' RETURNING status,cents,description,payment,purchase_date").bind(id).first();
  if(!row)return;
  const body=row.status==='saved'
   ? 'Registrado: '+money.format(row.cents/100)+' · '+row.description+' · '+row.payment+' · '+row.purchase_date.split('-').reverse().join('/')+'.'
   : 'Não registrei. Envie uma compra por mensagem, com valor e descrição. Ex.: 87,40 mercado no Pix.';
- let state='unconfirmed';
+ let state='unconfirmed',httpStatus=null,graphCode=null,graphSubcode=null,outcome='transport';
  try{
   const response=await send('https://graph.facebook.com/'+env.META_GRAPH_VERSION+'/'+env.META_PHONE_NUMBER_ID+'/messages',{
    method:'POST',redirect:'error',headers:{authorization:'Bearer '+env.META_ACCESS_TOKEN,'content-type':'application/json'},
    body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:msg.from,context:{message_id:msg.id},type:'text',text:{body,preview_url:false}}),
    signal:AbortSignal.timeout(6000)
   });
-  if(response.ok)state='sent';
- }catch{/* Timeout may have delivered: never auto-send a second receipt. */}
+  httpStatus=response.status;
+  outcome=response.ok?'invalid_response':'provider_http';
+  let payload;
+  try{payload=await response.json()}catch{/* No provider metadata to retain. */}
+  if(response.ok&&typeof payload?.messages?.[0]?.id==='string'&&/^wamid\.[A-Za-z0-9_.=+\/-]{1,512}$/.test(payload.messages[0].id)){
+   state='sent';outcome='accepted';
+  }else if(!response.ok){
+   graphCode=responseCode(payload?.error?.code);
+   graphSubcode=responseCode(payload?.error?.error_subcode);
+  }
+ }catch{/* The send may have reached Meta: never auto-send a second receipt. */}
+ if(pilot&&env.PF_WA_PILOT_RECEIPT_DIAGNOSTICS==='true'){
+  try{
+   await db.prepare("UPDATE pf_wa_intake SET receipt=?, receipt_http=?, receipt_code=?, receipt_subcode=?, receipt_outcome=? WHERE event_id=? AND pilot=1 AND receipt='claimed'")
+    .bind(state,httpStatus,graphCode,graphSubcode,outcome,id).run();
+   return;
+  }catch{/* An optional pilot migration cannot break receipt processing. */}
+ }
  await db.prepare("UPDATE pf_wa_intake SET receipt=? WHERE event_id=? AND receipt='claimed'").bind(state,id).run();
 }
 export function buildWorker({fetchGraph=(...args)=>fetch(...args),authorizeOwner=googleOwnerVerifier()}={}){
@@ -119,7 +138,7 @@ export function buildWorker({fetchGraph=(...args)=>fetch(...args),authorizeOwner
      if(pilot&&(msg.type!=='text'||!pilotTexts.has(msg.text?.body)))continue;
      saved.push([await save(env.PF_WA_DB,msg,pilot),msg]);
     }
-    await Promise.all(saved.map(([id,msg])=>sendReceipt(env.PF_WA_DB,id,msg,env,fetchGraph)));
+    await Promise.all(saved.map(([id,msg])=>sendReceipt(env.PF_WA_DB,id,msg,env,fetchGraph,pilot)));
     return answer('OK');
    }catch{return answer('Unavailable',503)}
   }

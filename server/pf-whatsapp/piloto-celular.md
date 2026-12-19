@@ -14,3 +14,9 @@ Estado: não publicado. O webhook oficial já verificou a conexão da Meta e res
 - Do celular autorizado, enviar exatamente `TESTE 87,40 mercado no Pix.`. Verificar uma nova linha com valor fictício correto e uma única confirmação. A resposta de associação da Meta indica aceitação, não leitura; confirmar a chegada na conversa separadamente.
 - A amostra opcional `TESTE mercado sem valor.` deve retornar “Não registrei”, sem despesa nova. Uma mensagem diferente das duas não deve gravar ou responder. Reentrega do mesmo evento mantém um só lançamento e um só recibo. Uma segunda compra deliberadamente enviada é outro evento.
 - Encerrar a janela ao validar: desligar o recebedor e o envio, revogar credencial temporária quando cabível e retirar o telefone da lista de teste. Conferir a contagem de lançamentos sem divulgar detalhes. A limpeza diária remove da base ativa apenas linhas fictícias marcadas com pilot=1 que tenham mais de sete dias. Não executar em bancos existentes de produção.
+
+### Confirmação no WhatsApp
+
+O estado `sent` indica que a Meta aceitou a resposta e devolveu um identificador da mensagem, não que ela foi entregue ou lida. Uma gravação fica preservada mesmo se a resposta falhar. Não reenviar automaticamente uma resposta inconclusiva: o provedor pode tê-la aceitado antes de terminar a conexão.
+
+No banco isolado de homologação, a migração `migrate-staging-receipt-diagnostics.sql` e a variável `PF_WA_PILOT_RECEIPT_DIAGNOSTICS=true` habilitam somente código HTTP, código/subcódigo numérico e classe da resposta. Não armazenam texto de erro, token, telefone nem identificador de mensagens recebidos da Meta. Não ativar na produção.

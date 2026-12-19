@@ -17,7 +17,8 @@ export function fixture(options={}){
   const data=JSON.parse(args.body);
   receipts.push({url,data,rows:db.prepare('SELECT * FROM pf_wa_intake').all()});
   if(options.failGraph)throw Error('inconclusivo');
-  return new Response(null,{status:200});
+  if(options.graphResponse)return options.graphResponse();
+  return Response.json({messaging_product:'whatsapp',messages:[{id:'wamid.fixture-response'}]});
  }});
  async function deliver(id,text,overrides={},extra={}){
   const msg={id:'wamid.'+id,type:'text',from:env.PF_WA_SENDER,text:{body:text},timestamp:String(Math.floor(at/1000)),...overrides};
