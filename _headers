@@ -1,0 +1,4 @@
+/real/voice-local-worker-v1.mjs
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/npm/; connect-src https://cdn.jsdelivr.net/npm/ https://huggingface.co/onnx-community/whisper-small/ https://*.cdn.hf.co https://cdn-lfs.huggingface.co https://cdn-lfs.hf.co; worker-src 'none'; object-src 'none'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff

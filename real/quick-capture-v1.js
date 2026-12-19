@@ -105,7 +105,21 @@ const pfQuickCapture=(()=>{
   };
   const Speech=android?null:(window.SpeechRecognition||window.webkitSpeechRecognition);
   const options={langs:['pt-BR'],processLocally:true};
-  let job=0,reading=false,checking=false,active=null,watch=null,voiceMode='';
+  let job=0,reading=false,checking=false,active=null,watch=null,voiceMode='',localState='';
+  const local=windows&&typeof pfVoiceLocal!=='undefined'&&pfVoiceLocal.supported()?pfVoiceLocal.create({
+   dialog,say,
+   onState(next){
+    localState=next;setMic(next==='recording');
+    if(next&&next!=='recording'){
+     mic.setAttribute('aria-label','Cancelar ditado');mic.title='Cancelar ditado';
+    }
+   },
+   onText(text,before){
+    if(input.value!==before){say('A voz não substituiu o texto que você digitou.');return;}
+    const result=normalizeVoice(text);
+    if(result){setDraft(result,'voice');say('Texto transcrito. Confira o valor e a forma de pagamento antes de enviar.');}
+   }
+  }):null;
   function menuState(open){menu.hidden=!open;attach.setAttribute('aria-expanded',String(open));}
   function panelState(open){panel.hidden=!open;mic.setAttribute('aria-expanded',String(open));}
   function setMic(listening){
@@ -124,21 +138,21 @@ const pfQuickCapture=(()=>{
     }
    }catch{if(active===last){active=null;setMic(false);}}
   }
-  function cancel(){job++;reading=false;checking=false;menuState(false);panelState(false);stop(true);}
-  attach.addEventListener('click',()=>{if(reading||active||checking)return;panelState(false);const open=menu.hidden;menuState(open);if(open)menu.querySelector('button').focus();});
+  function cancel(){job++;reading=false;checking=false;menuState(false);panelState(false);stop(true);local?.cancel();}
+  attach.addEventListener('click',()=>{if(reading||active||checking||localState)return;panelState(false);const open=menu.hidden;menuState(open);if(open)menu.querySelector('button').focus();});
   dialog.addEventListener('close',cancel);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&active){stop(true);if(dialog.open)say('Ditado pausado ao sair do app. Toque no microfone para recomeçar.');}});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&localState)local.cancel('Ditado pausado ao sair do app.');if(document.hidden&&active){stop(true);if(dialog.open)say('Ditado pausado ao sair do app. Toque no microfone para recomeçar.');}});
   dialog.addEventListener('keydown',e=>{
-   if(e.key==='Escape'&&(!menu.hidden||!panel.hidden||active)){
-    e.preventDefault();e.stopPropagation();stop(true);menuState(false);panelState(false);input.focus();
+   if(e.key==='Escape'&&(!menu.hidden||!panel.hidden||active||localState)){
+    e.preventDefault();e.stopPropagation();stop(true);local?.cancel('Ditado cancelado.');menuState(false);panelState(false);input.focus();
    }
   });
   for(const [button,picker] of [['pfQuickFile','pfQuickFilePicker'],['pfQuickPhoto','pfQuickPhotoPicker'],['pfQuickCamera','pfQuickCameraPicker']]){
    const pick=$(picker);
-   $(button).addEventListener('click',()=>{menuState(false);if(!reading&&!active&&dialog.open)pick.click();});
+   $(button).addEventListener('click',()=>{menuState(false);if(!reading&&!active&&!localState&&dialog.open)pick.click();});
    pick.addEventListener('change',async()=>{
     const file=pick.files?.[0];pick.value='';
-    if(!file||reading||active||!dialog.open||typeof readFile!=='function')return;
+    if(!file||reading||active||localState||!dialog.open||typeof readFile!=='function')return;
     const revision=++job,before=input.value;
     reading=true;say('Lendo o comprovante neste aparelho…');
     try{
@@ -196,6 +210,7 @@ const pfQuickCapture=(()=>{
   }
   async function chooseVoice(){
    if(checking||reading)return;
+   if(local){menuState(false);panelState(false);void local.toggle(input.value);return;}
    if(active){stop(false);return;}
    if(android){
     menuState(false);panelState(false);input.focus();

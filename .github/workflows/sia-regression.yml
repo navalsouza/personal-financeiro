@@ -41,3 +41,10 @@ jobs:
         run: node tests/sia-device-sync.test.mjs
       - name: Testar PDF e OCR reais com dados fictícios
         run: node tests/pdf-real.test.mjs
+      - name: Testar ditado local com áudio em português
+        timeout-minutes: 6
+        run: |
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get install -y --no-install-recommends ffmpeg; fi
+          base64 --decode tests/fixtures/voice-pt-br.ogg.b64 > "$RUNNER_TEMP/pf-voz.ogg"
+          ffmpeg -hide_banner -loglevel error -i "$RUNNER_TEMP/pf-voz.ogg" -ac 1 -ar 48000 -c:a pcm_s16le "$RUNNER_TEMP/pf-microfone.wav"
+          PF_VOICE_FIXTURE="$RUNNER_TEMP/pf-microfone.wav" node tests/voice-local-browser.test.mjs
