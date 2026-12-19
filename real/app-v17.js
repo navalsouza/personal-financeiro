@@ -46,7 +46,7 @@ function clone(x){return JSON.parse(JSON.stringify(x))}
 /* Safe rendering boundary for generated UI: no executable markup, external URLs or inline events. */
 function pfRenderHtml(target,html){
  const t=document.createElement('template');t.innerHTML=String(html);
- const tags=new Set(['DIV','STRONG','SMALL','NAV','BUTTON','LABEL','INPUT','HEADER','H1','H2','H3','P','SECTION','SPAN','TABLE','TBODY','THEAD','TFOOT','TR','TH','TD','SELECT','OPTION','BR','B','EM','I','UL','OL','LI','TEXTAREA','HR']);
+ const tags=new Set(['DIV','STRONG','SMALL','NAV','BUTTON','LABEL','INPUT','HEADER','H1','H2','H3','P','SECTION','SPAN','TABLE','TBODY','THEAD','TFOOT','TR','TH','TD','SELECT','OPTION','BR','B','EM','I','UL','OL','LI','TEXTAREA','HR','DETAILS','SUMMARY']);
  const attrs=new Set(['class','id','type','value','accept','role','aria-live','aria-label','placeholder','selected','disabled','checked','multiple','readonly','min','max','step','size','colspan','rowspan','title','data-action','data-page','data-edit-income','data-delete','data-view-file','data-delete-rule','data-edit-tx','data-i']);
  for(const n of Array.from(t.content.querySelectorAll('*'))){
   if(!tags.has(n.tagName)){n.remove();continue}
@@ -55,7 +55,7 @@ function pfRenderHtml(target,html){
     const safe=[];for(const prop of Array.from(n.style)){const v=n.style.getPropertyValue(prop);if(!/url\s*\(|expression\s*\(|@|\\|[<>]/i.test(v)&&(/^(width|height|min-width|max-width|margin(?:-[a-z]+)?|padding(?:-[a-z]+)?|text-align|font-weight|font-size|color|background(?:-color)?|display|gap|flex(?:-[a-z]+)?|grid(?:-[a-z]+)?|border(?:-[a-z]+)?|overflow(?:-[a-z]+)?|white-space|--score)$/.test(prop)))safe.push(prop+':'+v)}
     n.removeAttribute('style');if(safe.length)n.setAttribute('style',safe.join(';'));continue
    }
-   if(!attrs.has(a.name))n.removeAttribute(a.name);
+   if(!attrs.has(a.name)&&!(a.name==='open'&&n.tagName==='DETAILS'&&n.id==='pfSiaFallback'))n.removeAttribute(a.name);
   }
  }
  target.replaceChildren(t.content);
@@ -784,6 +784,7 @@ function pfFollowMessage(active,receipt,error,pending){
 function pfFollowStatus(){
  const active=!!pfCentralFollow&&Date.now()<=pfCentralFollow.until&&!pfCentralFollow.window.closed;
  const pending=pfCentralPending;
+ if(pending){const fallback=document.getElementById?.('pfSiaFallback');if(fallback)fallback.open=true;}
  const message=pfFollowMessage(active,pfCentralFollow?.receipt,pfCentralFollow?.error,pending);
  for(const node of document.querySelectorAll('.pf-follow-status'))node.textContent=message;
  for(const node of document.querySelectorAll('[data-action="pf-follow-review"]')){node.disabled=!pending;node.hidden=!pending;}
@@ -849,73 +850,84 @@ const pfSiaRelay=(()=>{
  const enabled=true; // Canal privado de produção verificado.
  const client='813189699634-kavqlsrb1sa3m0aeb5anhahd2oqhh6ba.apps.googleusercontent.com';
  let generation=0,credential=null,payload=null,observedAt=null,initialized=false,busy=false;
- let message='Conecte sua conta Google administrativa para ler o resumo privado.';
+ let message='Conecte a conta Google administrativa para ver o resumo.';
+ let checkedMonth=null,lastNode=null,lastMarkup=null;
+ const empty='<p class="muted">Nenhum resumo privado disponível para este mês.</p>';
+ const summaryMarkup=()=>payload?.month===monthKey()?pfCentralDetails(payload):empty;
+ const reception=()=> 'Último recebimento: '+new Date(observedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+' (Brasília).';
+ function resetMonth(month){
+  if(checkedMonth===month)return;
+  checkedMonth=month;payload=null;observedAt=null;
+  if(credential)message='Consultando o resumo deste mês…';
+ }
  function mount(){
   if(!enabled)return;
   const node=document.getElementById('pfSiaLogin');
   const id=window.google?.accounts?.id;
   if(node&&id&&!initialized){id.initialize({client_id:client,callback:response=>{
     const value=response?.credential;if(typeof value!=='string'||!value)return;
-    generation++;credential=value;payload=null;observedAt=null;busy=false;void refresh();
+    generation++;credential=value;checkedMonth=null;busy=false;void refresh();
    }});initialized=true;}
   if(node&&initialized&&!credential&&!node.firstChild)id.renderButton(node,{theme:'outline',size:'medium'});
   if(node)node.hidden=!!credential;
  }
  function paint(){
   if(typeof page!=='string'||!['home','income'].includes(page))return;
-  const status=document.getElementById('pfSiaStatus');if(status)status.textContent=message;
-  const data=document.getElementById('pfSiaSummary');
-  if(data)pfRenderHtml(data,payload&&payload.month===monthKey()?pfCentralDetails(payload):'<p class="muted">Nenhum resumo privado disponível para este mês.</p>');
+  const status=document.getElementById('pfSiaStatus');if(status&&status.textContent!==message)status.textContent=message;
+  const data=document.getElementById('pfSiaSummary'),html=summaryMarkup();
+  if(data&&(data!==lastNode||html!==lastMarkup)){pfRenderHtml(data,html);lastNode=data;lastMarkup=html;}
   mount();
  }
  async function refresh(){
-  if(!enabled||!credential||busy||navigator.onLine===false)return;
+  if(!enabled||!credential||busy)return;
   const token=credential,session=generation,month=monthKey();
-  busy=true;
+  resetMonth(month);
+  if(navigator.onLine===false){message=observedAt===null?'Sem internet. A consulta será retomada automaticamente.':'Sem internet. '+reception();paint();return;}
+  busy=true;paint();
   try{
    const url=new URL(endpoint);url.searchParams.set('month',month);
    const response=await fetch(url,{method:'GET',headers:{Authorization:'Bearer '+token},credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
-   if(session!==generation)return;
+   if(session!==generation||month!==monthKey())return;
    if(response.status===401||response.status===403){
     credential=null;payload=null;observedAt=null;generation++;
     message='Sessão encerrada. Conecte a conta Google administrativa.';busy=false;paint();return;
    }
    if(response.status===404){
     const result=await response.json();
-    if(session!==generation)return;
+    if(session!==generation||month!==monthKey())return;
     if(result.code!=='summary_missing')throw Error('Canal não configurado.');
     payload=null;observedAt=null;message='A Central ainda não publicou o resumo deste mês.';
    }else{
     if(!response.ok)throw Error('Canal indisponível.');
     const result=await response.json();
-    if(session!==generation)return;
+    if(session!==generation||month!==monthKey())return;
     const candidate=pfValidateCentral(result.summary),timestamp=Date.parse(result.observedAt);
     if(candidate.month!==month||!Number.isFinite(timestamp)||timestamp<Date.parse(candidate.exportedAt))throw Error('Resposta inválida.');
     if(payload?.month===month&&timestamp<observedAt)throw Error('Resumo antigo ignorado.');
     payload=candidate;observedAt=timestamp;
-    message='Última consulta na Central: '+new Date(timestamp).toLocaleString('pt-BR')+'. Nenhum lançamento pessoal foi alterado.';
+    message=reception();
    }
-  }catch(e){if(session===generation)message='Não foi possível atualizar. '+(payload?'Exibindo a última versão recebida.':'Tentaremos novamente em instantes.');}
-  finally{if(session===generation)busy=false;}
-  if(session===generation)paint();
+  }catch(e){if(session===generation&&month===monthKey())message=observedAt===null?'Não foi possível atualizar. A consulta será retomada automaticamente.':'Não foi possível atualizar. '+reception();}
+  finally{if(session===generation){busy=false;if(month!==monthKey())void refresh();else paint();}}
  }
  function start(){
   if(!enabled)return;
   mount();setInterval(()=>{mount();void refresh();},60000);
   window.addEventListener('online',()=>void refresh());
+  window.addEventListener('offline',()=>void refresh());
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){mount();void refresh();}});
   if(document.readyState!=='complete')window.addEventListener('load',mount,{once:true});
  }
  function markup(){
   if(!enabled)return '';
-  return '<section><h3>Resumo privado do mês</h3><div id="pfSiaLogin"></div><p id="pfSiaStatus" role="status" aria-live="polite">'+pfBpEscape(message)+'</p><div id="pfSiaSummary">'+(payload?.month===monthKey()?pfCentralDetails(payload):'<p class="muted">Nenhum resumo privado disponível para este mês.</p>')+'</div></section>';
+  return '<section><h3>Resumo privado do mês</h3><p class="muted">Atualiza sozinho. Não altera seus lançamentos pessoais.</p><div id="pfSiaLogin"></div><p id="pfSiaStatus" role="status" aria-live="polite">'+pfBpEscape(message)+'</p><div id="pfSiaSummary">'+summaryMarkup()+'</div></section>';
  }
  return {start,mount,markup};
 })();
 function pfCentralCard(){
  const active=!!pfCentralFollow&&Date.now()<=pfCentralFollow.until&&!pfCentralFollow.window.closed;
  const x=(state.centralSummaries||[]).find(x=>x.month===monthKey());
- return card('Central Financeira — resumo empresarial',pfSiaRelay.markup()+(x?pfCentralDetails(pfValidateCentral(x)):'<p class="muted">Consulte o resumo mensal. Não altera a renda pessoal.</p>')+'<button class="primary" data-action="pf-open-central">Consultar Central Financeira</button><p class="muted">Transfira diretamente após consultar as fontes. Se a janela não comunicar, exporte o JSON e adicione pelo botão +.</p><button class="ghost" data-action="pf-follow-start">Acompanhar Central nesta sessão</button> <button class="ghost" data-action="pf-follow-stop" '+(active?'':'disabled')+'>Pausar acompanhamento</button><p class="muted pf-follow-status" role="status" aria-live="polite">'+pfBpEscape(pfFollowMessage(active,pfCentralFollow?.receipt,pfCentralFollow?.error,pfCentralPending))+'</p><button class="primary" data-action="pf-follow-review" '+(pfCentralPending?'':'disabled hidden')+'>Conferir atualização</button>',12);
+ return card('Central Financeira — resumo empresarial',pfSiaRelay.markup()+'<details id="pfSiaFallback"'+(active||pfCentralPending?' open':'')+'><summary>Opções manuais e cópia local</summary>'+(x?'<h3>Cópia local do mês</h3>'+pfCentralDetails(pfValidateCentral(x)):'')+'<button class="primary" data-action="pf-open-central">Consultar Central Financeira</button><p class="muted">Transfira diretamente após consultar as fontes. Se a janela não comunicar, exporte o JSON e adicione pelo botão +.</p><button class="ghost" data-action="pf-follow-start">Acompanhar Central nesta sessão</button> <button class="ghost" data-action="pf-follow-stop" '+(active?'':'disabled')+'>Pausar acompanhamento</button><p class="muted pf-follow-status" role="status" aria-live="polite">'+pfBpEscape(pfFollowMessage(active,pfCentralFollow?.receipt,pfCentralFollow?.error,pfCentralPending))+'</p><button class="primary" data-action="pf-follow-review" '+(pfCentralPending?'':'disabled hidden')+'>Conferir atualização</button></details>',12);
 }
 function pfReviewCentral(raw,follow=false){
  const comparison=pfCentralComparison(state,raw),x=comparison.summary,before=JSON.stringify(state);
@@ -1208,3 +1220,4 @@ const pfCloud=(()=>{
 render();
 pfSiaRelay.start();
 pfCloud.startup();
+
