@@ -20,3 +20,5 @@ Os testes usam SQLite isolado, uma réplica de autenticação e uma réplica de 
 Antes de produção: validar entrega/recebimento real, definir correção/estorno auditável, exportação e retenção, concluir conciliação com extratos antigos e novos (incluindo descrições diferentes, datas de compensação e compras reais iguais), e só então ligar os totais combinados. O banco histórico e o formato existente de backups não mudam nesta fase.
 
 Referências oficiais: [Plataforma WhatsApp Business](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview/), [validação de Webhooks](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/).
+
+A etapa com celular tem um [roteiro de piloto](piloto-celular.md) e um [rascunho de aviso de privacidade](privacidade-piloto-rascunho.md). Não publicar o aviso incompleto ou o app Meta com acesso ao simulador de terceiros. O modo piloto é opt-in e aceita somente os dois textos de teste durante a janela configurada.

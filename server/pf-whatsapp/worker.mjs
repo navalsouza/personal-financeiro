@@ -4,6 +4,14 @@ import {parseExpense} from './parse.mjs';
 const jwks=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 const bytes=new TextEncoder(), money=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 const maxBody=128*1024;
+const pilotTexts=new Set(['TESTE 87,40 mercado no Pix.','TESTE mercado sem valor.']);
+// The live pilot is separately enabled for an explicit UTC time window and only predefined test messages.
+function pilotOpen(env,at=Date.now()){
+ const value=env.PF_WA_PILOT_UNTIL;
+ if(typeof value!=='string'||!/^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(value))return false;
+ const until=Date.parse(value);
+ return Number.isFinite(until)&&new Date(until).toISOString().replace('.000','')===value&&at<until&&until-at<=24*3600000;
+}
 const normalizedPhone=x=>typeof x==='string'&&/^\d{8,15}$/.test(x);
 const configuredOwnerId=x=>typeof x==='string'&&/^[0-9A-Za-z._-]{5,200}$/.test(x);
 const validOrigin=x=>typeof x==='string'&&/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(x);
@@ -51,8 +59,9 @@ export function googleOwnerVerifier(keys=jwks){
   return payload.sub===env.PF_GOOGLE_SUB&&(!payload.azp||payload.azp===env.PF_GOOGLE_AUD);
  };
 }
-async function save(db,msg){
- const p=msg.type==='text'?parseExpense(msg.text?.body,Number(msg.timestamp)*1000):null;
+async function save(db,msg,pilot){
+ const body=pilot?msg.text.body.slice('TESTE '.length):msg.text?.body;
+ const p=msg.type==='text'?parseExpense(body,Number(msg.timestamp)*1000):null;
  const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes.encode(msg.id))),b=>b.toString(16).padStart(2,'0')).join('');
  await db.prepare('INSERT INTO pf_wa_intake (event_id,status,cents,description,category,payment,purchase_date) VALUES (?,?,?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING')
   .bind(id,p?'saved':'clarify',p?.cents??null,p?.description??null,p?.category??null,p?.payment??null,p?.date??null).run();
@@ -97,8 +106,12 @@ export function buildWorker({fetchGraph=(...args)=>fetch(...args),authorizeOwner
     const incoming=acceptedEvents(payload,env);
     if(incoming.size>25)return answer('Too Large',413);
     const saved=[];
-    for(const [key,msg] of incoming){
-     saved.push([await save(env.PF_WA_DB,msg),msg]);
+    const pilot=env.PF_WA_MODE==='pilot';
+    if(pilot&&!pilotOpen(env))return answer('OK');
+    if(env.PF_WA_MODE&&env.PF_WA_MODE!=='pilot')return answer('Unavailable',503);
+    for(const msg of incoming.values()){
+     if(pilot&&(msg.type!=='text'||!pilotTexts.has(msg.text?.body)))continue;
+     saved.push([await save(env.PF_WA_DB,msg,pilot),msg]);
     }
     await Promise.all(saved.map(([id,msg])=>sendReceipt(env.PF_WA_DB,id,msg,env,fetchGraph)));
     return answer('OK');
