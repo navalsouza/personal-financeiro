@@ -287,7 +287,7 @@ function nav(){$('#nav').innerHTML=pages.map(([id,n])=>`<button class="${page===
 function render(){
  nav();
  const titles={home:['Início','Seu painel financeiro inteligente'],income:['Rendas','Fontes fixas, variáveis, extras e da barraca'],budget:['Orçamento','Planejamento e dinheiro livre'],debts:['Dívidas','Quitação inteligente'],goals:['Metas','Objetivos e prioridades'],investments:['Investimentos','Aportes e crescimento'],patrimony:['Patrimônio','Ativos, dívidas e independência'],calendar:['Calendário','Entradas e compromissos'],simulator:['Simulador','Teste decisões antes de agir'],importer:['Importar','Extratos, faturas, CSV e OFX'],reports:['Relatórios','Sua evolução financeira'],personal:['Personal','Sua próxima melhor decisão'],settings:['Configurações','Perfil, integração e dados']};
- $('#pageTitle').textContent=titles[page][0];$('#pageSubtitle').textContent=titles[page][1];pfRenderHtml($('#content'),views[page]());bind();pfCloud.refresh();
+ $('#pageTitle').textContent=titles[page][0];$('#pageSubtitle').textContent=titles[page][1];pfRenderHtml($('#content'),views[page]());bind();pfCloud.refresh();pfSiaRelay.mount();
 }
 function card(t,b,span=4){return `<div class="card span-${span}"><div class="muted mini">${t}</div>${b}</div>`}
 function home(){const s=score(),free=cashflow(),m=monthsReserve(),bd=state.businessData||{};return `<div class="grid">${card('Score financeiro',`<div class="hero"><div class="score-ring" style="--score:${s}"><strong>${s}</strong></div><div><h2>${level(s)}</h2><p class="muted">Seu retrato financeiro atual.</p></div></div>`,6)}${card('Renda de planejamento',`<div class="kpi">${money(planningIncome())}</div><p class="muted">Fixa + parcela conservadora das rendas variáveis.</p>`,3)}${card('Livre no mês',`<div class="kpi ${free<0?'bad':'good'}">${money(free)}</div><p class="muted">Após despesas, dívidas, assinaturas e provisões.</p>`,3)}${card('Reserva',`<div class="kpi">${m.toFixed(1)} meses</div><div class="progress"><span style="width:${Math.min(100,m/(state.settings.emergencyMonths||6)*100)}%"></span></div>`,3)}${card('Patrimônio líquido',`<div class="kpi">${money(netWorth())}</div><p class="muted">Ativos e investimentos menos dívidas.</p>`,3)}${card('Pode gastar hoje',`<div class="kpi">${money(Math.max(0,free/30))}</div><p class="muted">Estimativa simples baseada no saldo livre mensal.</p>`,3)}${card('Próxima prioridade',`<div class="kpi" style="font-size:20px">${recommendation().title}</div><p>${recommendation().text}</p><button class="primary" data-page="personal">Ver plano</button>`,3)}${bd.lastSync?card('Faturamento da Barraca',`<div class="kpi">${money(bd.barracaRevenue)}</div><p class="muted">Total vendido no mês antes de funcionários, despesas e estoque.</p>`,4):''}${bd.lastSync?card('Barraca após estoque',`<div class="kpi">${money(bd.adjustedProfit)}</div><p class="muted">Lucro antes do estoque ${money(bd.barracaProfit)} − ${state.settings.businessDiscountMode==='consumo'?'consumo':'compras'} ${money(state.settings.businessDiscountMode==='consumo'?bd.stockConsumption:bd.stockPurchases)}.</p>`,4):''}${bd.lastSync?card('Compras de estoque no mês',`<div class="kpi">${money(bd.stockPurchases)}</div><p class="muted">Entradas de estoque pagas no mês, sem estoque inicial.</p>`,4):''}${bd.lastSync?card('Última integração',`<div class="kpi" style="font-size:18px">${new Date(bd.lastSync).toLocaleString('pt-BR')}</div><button class="ghost" data-action="sync-business">Atualizar agora</button>`,4):''}${pfCentralCard()}${card('Visão rápida',quickTable(),12)}</div>`}
@@ -844,10 +844,78 @@ window.addEventListener('message',event=>{
 window.addEventListener('message',pfReceiveFollow);
 setInterval(()=>{if(pfCentralFollow&&(Date.now()>pfCentralFollow.until||pfCentralFollow.window.closed))pfStopFollow();},15000);
 
+const pfSiaRelay=(()=>{
+ const endpoint='https://sia-relay-producao.cb-souza03.workers.dev/v1/business-summary';
+ const enabled=true; // Canal privado de produção verificado.
+ const client='813189699634-kavqlsrb1sa3m0aeb5anhahd2oqhh6ba.apps.googleusercontent.com';
+ let generation=0,credential=null,payload=null,observedAt=null,initialized=false,busy=false;
+ let message='Conecte sua conta Google administrativa para ler o resumo privado.';
+ function mount(){
+  if(!enabled)return;
+  const node=document.getElementById('pfSiaLogin');
+  const id=window.google?.accounts?.id;
+  if(node&&id&&!initialized){id.initialize({client_id:client,callback:response=>{
+    const value=response?.credential;if(typeof value!=='string'||!value)return;
+    generation++;credential=value;payload=null;observedAt=null;busy=false;void refresh();
+   }});initialized=true;}
+  if(node&&initialized&&!credential&&!node.firstChild)id.renderButton(node,{theme:'outline',size:'medium'});
+  if(node)node.hidden=!!credential;
+ }
+ function paint(){
+  if(typeof page!=='string'||!['home','income'].includes(page))return;
+  const status=document.getElementById('pfSiaStatus');if(status)status.textContent=message;
+  const data=document.getElementById('pfSiaSummary');
+  if(data)pfRenderHtml(data,payload&&payload.month===monthKey()?pfCentralDetails(payload):'<p class="muted">Nenhum resumo privado disponível para este mês.</p>');
+  mount();
+ }
+ async function refresh(){
+  if(!enabled||!credential||busy||navigator.onLine===false)return;
+  const token=credential,session=generation,month=monthKey();
+  busy=true;
+  try{
+   const url=new URL(endpoint);url.searchParams.set('month',month);
+   const response=await fetch(url,{method:'GET',headers:{Authorization:'Bearer '+token},credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
+   if(session!==generation)return;
+   if(response.status===401||response.status===403){
+    credential=null;payload=null;observedAt=null;generation++;
+    message='Sessão encerrada. Conecte a conta Google administrativa.';busy=false;paint();return;
+   }
+   if(response.status===404){
+    const result=await response.json();
+    if(session!==generation)return;
+    if(result.code!=='summary_missing')throw Error('Canal não configurado.');
+    payload=null;observedAt=null;message='A Central ainda não publicou o resumo deste mês.';
+   }else{
+    if(!response.ok)throw Error('Canal indisponível.');
+    const result=await response.json();
+    if(session!==generation)return;
+    const candidate=pfValidateCentral(result.summary),timestamp=Date.parse(result.observedAt);
+    if(candidate.month!==month||!Number.isFinite(timestamp)||timestamp<Date.parse(candidate.exportedAt))throw Error('Resposta inválida.');
+    if(payload?.month===month&&timestamp<observedAt)throw Error('Resumo antigo ignorado.');
+    payload=candidate;observedAt=timestamp;
+    message='Última consulta na Central: '+new Date(timestamp).toLocaleString('pt-BR')+'. Nenhum lançamento pessoal foi alterado.';
+   }
+  }catch(e){if(session===generation)message='Não foi possível atualizar. '+(payload?'Exibindo a última versão recebida.':'Tentaremos novamente em instantes.');}
+  finally{if(session===generation)busy=false;}
+  if(session===generation)paint();
+ }
+ function start(){
+  if(!enabled)return;
+  mount();setInterval(()=>{mount();void refresh();},60000);
+  window.addEventListener('online',()=>void refresh());
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){mount();void refresh();}});
+  if(document.readyState!=='complete')window.addEventListener('load',mount,{once:true});
+ }
+ function markup(){
+  if(!enabled)return '';
+  return '<section><h3>Resumo privado do mês</h3><div id="pfSiaLogin"></div><p id="pfSiaStatus" role="status" aria-live="polite">'+pfBpEscape(message)+'</p><div id="pfSiaSummary">'+(payload?.month===monthKey()?pfCentralDetails(payload):'<p class="muted">Nenhum resumo privado disponível para este mês.</p>')+'</div></section>';
+ }
+ return {start,mount,markup};
+})();
 function pfCentralCard(){
  const active=!!pfCentralFollow&&Date.now()<=pfCentralFollow.until&&!pfCentralFollow.window.closed;
  const x=(state.centralSummaries||[]).find(x=>x.month===monthKey());
- return card('Central Financeira — resumo empresarial',(x?pfCentralDetails(pfValidateCentral(x)):'<p class="muted">Consulte o resumo mensal. Não altera a renda pessoal.</p>')+'<button class="primary" data-action="pf-open-central">Consultar Central Financeira</button><p class="muted">Transfira diretamente após consultar as fontes. Se a janela não comunicar, exporte o JSON e adicione pelo botão +.</p><button class="ghost" data-action="pf-follow-start">Acompanhar Central nesta sessão</button> <button class="ghost" data-action="pf-follow-stop" '+(active?'':'disabled')+'>Pausar acompanhamento</button><p class="muted pf-follow-status" role="status" aria-live="polite">'+pfBpEscape(pfFollowMessage(active,pfCentralFollow?.receipt,pfCentralFollow?.error,pfCentralPending))+'</p><button class="primary" data-action="pf-follow-review" '+(pfCentralPending?'':'disabled hidden')+'>Conferir atualização</button>',12);
+ return card('Central Financeira — resumo empresarial',pfSiaRelay.markup()+(x?pfCentralDetails(pfValidateCentral(x)):'<p class="muted">Consulte o resumo mensal. Não altera a renda pessoal.</p>')+'<button class="primary" data-action="pf-open-central">Consultar Central Financeira</button><p class="muted">Transfira diretamente após consultar as fontes. Se a janela não comunicar, exporte o JSON e adicione pelo botão +.</p><button class="ghost" data-action="pf-follow-start">Acompanhar Central nesta sessão</button> <button class="ghost" data-action="pf-follow-stop" '+(active?'':'disabled')+'>Pausar acompanhamento</button><p class="muted pf-follow-status" role="status" aria-live="polite">'+pfBpEscape(pfFollowMessage(active,pfCentralFollow?.receipt,pfCentralFollow?.error,pfCentralPending))+'</p><button class="primary" data-action="pf-follow-review" '+(pfCentralPending?'':'disabled hidden')+'>Conferir atualização</button>',12);
 }
 function pfReviewCentral(raw,follow=false){
  const comparison=pfCentralComparison(state,raw),x=comparison.summary,before=JSON.stringify(state);
@@ -1138,4 +1206,5 @@ const pfCloud=(()=>{
  return {connect,send,receive,history,toggleAuto,downloadBackup,disconnect,refresh,changed,pauseForImport,exportVersion,pauseOnError,isConnected,startup};
 })();
 render();
+pfSiaRelay.start();
 pfCloud.startup();
