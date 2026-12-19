@@ -87,7 +87,7 @@ await pilot.worker.scheduled({},pilot.env);
 const retained=pilot.db.prepare('SELECT pilot,status FROM pf_wa_intake ORDER BY pilot').all();
 assert.deepEqual(retained.map(x=>[x.pilot,x.status]),[[0,'clarify'],[1,'saved']]);
 assert.deepEqual(pilot.db.prepare("SELECT receipt,receipt_http,receipt_code,receipt_subcode,receipt_outcome FROM pf_wa_intake WHERE pilot=1").all().map(Object.values),[['sent',200,null,null,'accepted']]);
-const envelope=[['provider_http',()=>Response.json({error:{code:190,error_subcode:463,message:'PRIVATE_DO_NOT_STORE'}},{status:401}),401,190,463],['invalid_response',()=>Response.json({success:true}),200,null,null],['transport',()=>{throw Error('PRIVATE_DO_NOT_STORE')},null,null,null]];
+const envelope=[['provider_http',()=>new Response(null,{status:307,headers:{location:'https://redirect.invalid/never-called'}}),307,null,null],['provider_http',()=>Response.json({error:{code:190,error_subcode:463,message:'PRIVATE_DO_NOT_STORE'}},{status:401}),401,190,463],['invalid_response',()=>Response.json({success:true}),200,null,null],['transport',()=>{throw Error('PRIVATE_DO_NOT_STORE')},null,null,null]];
 for(const [outcome,graphResponse,status,code,subcode] of envelope){
  const diag=fixture({graphResponse});
  Object.assign(diag.env,{PF_WA_MODE:'pilot',PF_WA_PILOT_UNTIL:atOffset(3600000),PF_WA_PILOT_RECEIPT_DIAGNOSTICS:'true'});

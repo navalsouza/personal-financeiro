@@ -84,8 +84,9 @@ async function sendReceipt(db,id,msg,env,send,pilot){
   : 'Não registrei. Envie uma compra por mensagem, com valor e descrição. Ex.: 87,40 mercado no Pix.';
  let state='unconfirmed',httpStatus=null,graphCode=null,graphSubcode=null,outcome='transport';
  try{
+  // Never follow credentialed redirects. The manual mode also works on older Workers compatibility dates.
   const response=await send('https://graph.facebook.com/'+env.META_GRAPH_VERSION+'/'+env.META_PHONE_NUMBER_ID+'/messages',{
-   method:'POST',redirect:'error',headers:{authorization:'Bearer '+env.META_ACCESS_TOKEN,'content-type':'application/json'},
+   method:'POST',redirect:'manual',headers:{authorization:'Bearer '+env.META_ACCESS_TOKEN,'content-type':'application/json'},
    body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:msg.from,context:{message_id:msg.id},type:'text',text:{body,preview_url:false}}),
    signal:AbortSignal.timeout(6000)
   });

@@ -14,6 +14,7 @@ export function fixture(options={}){
  const env={PF_WA_ENABLED:'true',PF_WA_RECEIPTS:'true',PF_WA_DB:d1,PF_ORIGIN:origin,PF_GOOGLE_AUD:'personal-ficticio',PF_GOOGLE_SUB:'owner-ficticio',META_WABA_ID:'1234567',META_PHONE_NUMBER_ID:'2345678',PF_WA_SENDER:'5511987654321',META_VERIFY_TOKEN:'verificacao-ficticia-com-32-caracteres',META_APP_SECRET:'segredo-meta-ficticio',META_GRAPH_VERSION:'v26.0',META_ACCESS_TOKEN:'graph-fixture'};
  const receipts=[];
  const worker=buildWorker({authorizeOwner:async token=>token==='google-owner-fixture',fetchGraph:async(url,args)=>{
+  if(args.redirect!=='manual')throw new TypeError('Old Workers compatibility does not support redirect: error');
   const data=JSON.parse(args.body);
   receipts.push({url,data,rows:db.prepare('SELECT * FROM pf_wa_intake').all()});
   if(options.failGraph)throw Error('inconclusivo');
