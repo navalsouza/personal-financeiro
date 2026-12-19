@@ -1,0 +1,17 @@
+name = "pf-whatsapp-homologacao"
+main = "worker.mjs"
+compatibility_date = "2025-12-01"
+workers_dev = false
+
+[vars]
+PF_WA_ENABLED = "false"
+PF_WA_RECEIPTS = "false"
+# Fill these only in local/private staging config, never with a production database.
+PF_ORIGIN = ""
+PF_GOOGLE_AUD = ""
+META_GRAPH_VERSION = ""
+
+[[d1_databases]]
+binding = "PF_WA_DB"
+database_name = "pf-whatsapp-homologacao"
+database_id = "00000000-0000-0000-0000-000000000000"

@@ -24,6 +24,10 @@ jobs:
           node --check real/install-v1.js
           node --check real/pdf-reader-v1.js
           node --check real/ocr-reader.js
+      - name: Testar recebimento privado do WhatsApp com dados fictícios
+        run: |
+          npm ci --prefix server/pf-whatsapp
+          node tests/whatsapp-intake.test.mjs
       - name: Preparar navegador de teste
         run: |
           npm install --no-save --package-lock=false playwright@1.56.1
@@ -34,3 +38,5 @@ jobs:
         run: node tests/sia-device-sync.test.mjs
       - name: Testar PDF e OCR reais com dados fictícios
         run: node tests/pdf-real.test.mjs
+      - name: Testar WhatsApp no Personal em dois aparelhos
+        run: node tests/whatsapp-browser.test.mjs
