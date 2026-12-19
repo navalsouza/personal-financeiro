@@ -1281,6 +1281,13 @@ if(typeof pfQuickExpense!=='undefined')pfQuickExpense.mount({
   return categoryFor(description,hint);
  },
  format:money,
+ async readFile(file){
+  if(!file.size||file.size>10*1024*1024)throw Error('Arquivo vazio ou maior que 10 MB.');
+  const kind=await pfSmartKind(file);
+  if(kind==='pdf')return extractPdfLines(file);
+  if(kind==='image')return extractImage(file);
+  throw Error('Anexe um PDF, JPEG ou PNG.');
+ },
  insert:row=>{
   const next={...state,transactions:[...state.transactions,row]};
   pfWriteLocal(next);state=next;pfCloud.changed();render();

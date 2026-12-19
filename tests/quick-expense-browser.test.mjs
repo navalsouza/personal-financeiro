@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
 
 const origin='https://personal-financeiro.pages.dev',key='personalFinanceiro.real.v1';
-const files=new Map(await Promise.all(['index.html','app-v17.js','install-v1.js','quick-expense-v1.js'].map(async x=>[x,await readFile(new URL('../real/'+x,import.meta.url))])));
+const files=new Map(await Promise.all(['index.html','app-v17.js','install-v1.js','quick-expense-v1.js','quick-capture-v1.js'].map(async x=>[x,await readFile(new URL('../real/'+x,import.meta.url))])));
 const browser=await chromium.launch({executablePath:process.env.SIA_CHROME_PATH||undefined});
 try{
  for(const width of [320,390,1440]){

@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {chromium} from 'playwright';
+import {createRequire} from 'node:module';
+const {receipt}=createRequire(import.meta.url)('../real/quick-capture-v1.js');
 const origin='https://personal-financeiro.pages.dev';
 const read=name=>readFileSync(new URL('../real/'+name,import.meta.url),'utf8');
 const app=read('app-v17.js');
@@ -52,6 +54,7 @@ try{
  const recognize=(b64,mime)=>page.evaluate(async ({b64,mime})=>window.readImage(new File([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],'ficticio',{type:mime})),{b64,mime});
  for(const [b64,mime] of [[images.png,'image/png'],[images.jpg,'image/jpeg']]){
   const recognized=await recognize(b64,mime);assert.match(recognized.join(' '),/92,00/);assert.match(recognized.join(' '),/COMPROVANTE/);
+  assert.equal(receipt(recognized).cents,9200);
  }
  const jpeg=Buffer.from(images.jpg,'base64'),stream=Buffer.from('q 1200 0 0 500 0 0 cm /Im0 Do Q\n');
  const objs=[Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),Buffer.from('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1200 500] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>'),Buffer.concat([Buffer.from('<< /Type /XObject /Subtype /Image /Width 1200 /Height 500 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpeg.length+' >>\nstream\n'),jpeg,Buffer.from('\nendstream')]),Buffer.concat([Buffer.from('<< /Length '+stream.length+' >>\nstream\n'),stream,Buffer.from('endstream')])];
