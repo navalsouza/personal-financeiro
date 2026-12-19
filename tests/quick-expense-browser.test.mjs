@@ -6,7 +6,7 @@ const origin='https://personal-financeiro.pages.dev',key='personalFinanceiro.rea
 const files=new Map(await Promise.all(['index.html','app-v17.js','install-v1.js','quick-expense-v1.js'].map(async x=>[x,await readFile(new URL('../real/'+x,import.meta.url))])));
 const browser=await chromium.launch({executablePath:process.env.SIA_CHROME_PATH||undefined});
 try{
- for(const width of [390,1440]){
+ for(const width of [320,390,1440]){
   const ctx=await browser.newContext({viewport:{width,height:850},serviceWorkers:'block'});
   const external=[];
   await ctx.addInitScript(key=>{
@@ -24,8 +24,23 @@ try{
   const page=await ctx.newPage(), errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(origin+'/real/');
-  await page.getByRole('button',{name:'Lançar gasto'}).click();
-  const dialog=page.getByRole('dialog'),text=dialog.getByRole('textbox'),state=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
+  const launch=page.getByRole('button',{name:'Lançar gasto'}),dialog=page.getByRole('dialog'),text=dialog.getByRole('textbox'),state=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
+  assert.equal(await dialog.isVisible(),false);
+  assert.equal(await page.locator('.topbar #pfQuickLaunch').count(),0);
+  assert.equal((await launch.textContent()).trim(),'');
+  assert.equal(await launch.evaluate(el=>getComputedStyle(el).position),'fixed');
+  assert.equal(await launch.evaluate(el=>getComputedStyle(el).borderRadius),'50%');
+  const rect=await launch.boundingBox();
+  assert.equal(rect.width,60);assert.equal(rect.height,60);
+  assert.ok(width-(rect.x+rect.width)>=12&&width-(rect.x+rect.width)<44);
+  assert.ok(850-(rect.y+rect.height)>=12&&850-(rect.y+rect.height)<44);
+  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
+  assert.deepEqual(await launch.boundingBox(),rect);
+  await launch.focus();await launch.press('Enter');
+  assert.equal(await text.evaluate(el=>document.activeElement===el),true);
+  await text.press('Escape');assert.equal(await dialog.isVisible(),false);
+  assert.equal(await launch.evaluate(el=>document.activeElement===el),true);
+  await launch.click();
   assert.ok((await dialog.boundingBox()).width<width);
   await text.fill('mercado');await text.press('Enter');
   await dialog.getByText('Não encontrei uma compra clara', {exact:false}).waitFor();
