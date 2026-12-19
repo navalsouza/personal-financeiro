@@ -20,7 +20,7 @@ function fakeReader(kind){
 }
 const jpeg=Buffer.from([255,216,255,0]);
 try{
- for(const [width,mode] of [[320,'fallback'],[390,'local'],[390,'android'],[1440,'unsupported']]){
+ for(const [width,mode] of [[320,'fallback'],[390,'local'],[390,'android'],[1440,'unsupported'],[1280,'windows-timeout']]){
   const ctx=await browser.newContext({viewport:{width,height:820},serviceWorkers:'block'});
   await ctx.addInitScript(mode=>{
    if(mode==='android'){
@@ -30,6 +30,7 @@ try{
     }
     return;
    }
+   if(mode==='windows-timeout')Object.defineProperty(navigator,'userAgent',{get:()=> 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/141.0.0.0'});
    window.speechStarts=0;
    window.speechAbort=0;
    window.emitSpeech=()=>{};
@@ -37,12 +38,14 @@ try{
    class FakeSpeech{
     static async available({langs,processLocally}){
      if(langs.join()!=='pt-BR'||!processLocally)throw Error('idioma');
+     if(mode==='windows-timeout')return new Promise(()=>{});
      return mode==='local'?'available':'unavailable';
     }
     processLocally=false;
     start(){
      if(this.lang!=='pt-BR'||this.processLocally!==(mode==='local'))throw Error('modo');
      window.speechStarts++;
+     window.emitSpeechError=(error)=>this.onerror?.({error});
      window.emitSpeech=(text)=>{this.onresult?.({results:[[{transcript:text}]]});this.onend?.();};
     }
     stop(){this.onend?.();}
@@ -109,6 +112,15 @@ try{
    await input.fill('Gastei doze reais e cinquenta centavos na padaria no Pix');
    await d.getByRole('button',{name:'Lançar',exact:true}).click();
    assert.equal((await entries())[1].value,12.5);
+  }else if(mode==='windows-timeout'){
+   await d.getByText('pressione Windows + H',{exact:false}).waitFor({timeout:4000});
+   assert.equal(await page.evaluate(()=>window.speechStarts),0);
+   await d.getByRole('button',{name:'Iniciar ditado'}).click();
+   await page.evaluate(()=>window.emitSpeechError('network'));
+   await d.getByText('O serviço de ditado do navegador não respondeu.',{exact:false}).waitFor();
+   await d.getByText('pressione Windows + H',{exact:false}).first().waitFor();
+   assert.equal((await entries()).length,1);
+   assert.equal(await d.getByRole('button',{name:'Ditar gasto'}).isVisible(),true);
   }else if(mode==='unsupported'){
    await d.getByText('Este navegador não oferece ditado',{exact:false}).waitFor();
   }else{

@@ -96,6 +96,13 @@ const pfQuickCapture=(()=>{
   // Keep the Android renderer away from the browser speech service.
   // Keyboard dictation is managed by Android and enters text like typing.
   const android=/Android/i.test(navigator.userAgent)||navigator.userAgentData?.platform==='Android';
+  const windows=/Windows/i.test(navigator.userAgent)||navigator.userAgentData?.platform==='Windows';
+  const windowsHelp='Para ditar sem o navegador, clique no campo da mensagem e pressione Windows + H.';
+  const help=()=>windows?windowsHelp:'Use o microfone do teclado ou digite.';
+  const withDeadline=(work,ms)=>{
+   let timer;
+   return Promise.race([Promise.resolve().then(work),new Promise(resolve=>{timer=setTimeout(()=>resolve(undefined),ms);})]).finally(()=>clearTimeout(timer));
+  };
   const Speech=android?null:(window.SpeechRecognition||window.webkitSpeechRecognition);
   const options={langs:['pt-BR'],processLocally:true};
   let job=0,reading=false,checking=false,active=null,watch=null,voiceMode='';
@@ -168,17 +175,24 @@ const pfQuickCapture=(()=>{
     recognizer.onerror=e=>{
      if(active!==recognizer)return;
      error=true;
-     say(['not-allowed','service-not-allowed'].includes(e.error)?'Microfone não autorizado. Você pode digitar ou usar o ditado do teclado.':'O ditado não ficou disponível. Tente novamente ou use o ditado do teclado.');
+     const reason={
+      'not-allowed':'Microfone bloqueado. Permita o acesso nas configurações do site.',
+      'audio-capture':'O navegador não encontrou um microfone disponível.',
+      'network':'O serviço de ditado do navegador não respondeu.',
+      'no-speech':'Não captei uma frase.',
+      'service-not-allowed':'O navegador bloqueou o serviço de ditado.'
+     }[e.error]||'O ditado do navegador não ficou disponível.';
+     stop(true);say(reason+' '+help());
     };
     recognizer.onend=()=>{
      if(active!==recognizer)return;
      active=null;setMic(false);clearTimeout(watch);watch=null;
-     if(!result&&!error&&dialog.open)say('Não captei uma frase. Tente: oitenta e sete reais e quarenta centavos no mercado.');
+     if(!result&&!error&&dialog.open)say('Não captei uma frase. Tente: oitenta e sete reais e quarenta centavos no mercado. '+help());
     };
     recognizer.start();
     say('Ouvindo em português… Toque no microfone de novo para parar.');
-    watch=setTimeout(()=>{if(active===recognizer){stop(true);if(dialog.open)say('O tempo do ditado terminou. Tente novamente ou digite.');}},25000);
-   }catch{active=null;setMic(false);say('O navegador não iniciou o ditado. Use o ditado do teclado ou digite.');}
+    watch=setTimeout(()=>{if(active===recognizer){stop(true);if(dialog.open)say('O tempo do ditado terminou. '+help());}},25000);
+   }catch{active=null;setMic(false);say('O navegador não iniciou o ditado. '+help());}
   }
   async function chooseVoice(){
    if(checking||reading)return;
@@ -188,18 +202,19 @@ const pfQuickCapture=(()=>{
     say('No Android, toque no microfone do teclado para ditar. Confira o texto e toque em enviar.');
     return;
    }
-   if(!Speech){say('Este navegador não oferece ditado no chat. Use o microfone do teclado ou digite.');return;}
+   if(!Speech){menuState(false);input.focus();say('Este navegador não oferece ditado no chat. '+help());return;}
    menuState(false);
    if(!panel.hidden){panelState(false);return;}
    const revision=++job;
    checking=true;
    let ready='';
-   try{if(typeof Speech.available==='function')ready=await Speech.available(options);}catch{}
+   try{if(typeof Speech.available==='function')ready=await withDeadline(()=>Speech.available(options),1800);}catch{}
    if(job!==revision||!dialog.open)return;
    checking=false;
    if(ready==='available'){record(true);return;}
    voiceMode=(ready==='downloadable'||ready==='downloading')&&typeof Speech.install==='function'?'install':'fallback';
    voiceNote.textContent=voiceMode==='install'?'Baixe o pacote de português para ditar sem enviar o áudio ao serviço de reconhecimento.':'O reconhecimento deste navegador pode processar sua voz online. O Personal não guarda nem envia uma gravação.';
+   if(windows)voiceNote.textContent+=' '+windowsHelp;
    start.textContent=voiceMode==='install'?'Ativar ditado local':'Iniciar ditado';
    panelState(true);start.focus();
   }
@@ -211,13 +226,13 @@ const pfQuickCapture=(()=>{
    checking=true;start.disabled=true;
    say('Preparando o ditado local em português…');
    try{
-    const ok=await Speech.install(options);
+    const ok=await withDeadline(()=>Speech.install(options),25000);
     if(job!==revision||!dialog.open)return;
     checking=false;
     if(ok){panelState(false);say('Ditado local pronto. Toque no microfone para começar.');mic.focus();}
-    else{voiceMode='fallback';voiceNote.textContent='O pacote local não foi instalado. O navegador pode processar a voz online.';start.textContent='Iniciar ditado';}
+    else{voiceMode='fallback';voiceNote.textContent='O pacote local não ficou pronto. O navegador pode processar a voz online.'+(windows?' '+windowsHelp:'');start.textContent='Iniciar ditado';}
    }catch{
-    if(job===revision&&dialog.open){checking=false;voiceMode='fallback';voiceNote.textContent='Ditado local indisponível. O navegador pode processar a voz online.';start.textContent='Iniciar ditado';}
+    if(job===revision&&dialog.open){checking=false;voiceMode='fallback';voiceNote.textContent='Ditado local indisponível. O navegador pode processar a voz online.'+(windows?' '+windowsHelp:'');start.textContent='Iniciar ditado';}
    }finally{start.disabled=false;}
   });
  }
