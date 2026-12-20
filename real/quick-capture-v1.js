@@ -13,7 +13,7 @@ const pfQuickCapture=(()=>{
  const moneyPattern='(?:[0-9]{1,3}(?:\\.[0-9]{3})+|[0-9]{1,7}),[0-9]{2}';
  const moneyOnly=new RegExp('^(?:r\\$\\s*)?('+moneyPattern+')$','i');
  const totalLine=/^(?:valor\s+total(?:\s+(?:da\s+(?:nota|venda|compra)|do\s+documento|a\s+pagar|pago))?|total\s+(?:geral|a\s+pagar|da\s+(?:compra|venda|nota)|pago)|valor\s+(?:a\s+pagar|pago)|total)\s*(?::|=)?\s*/;
- const bad=/\b(?:extrato bancario|fatura de cartao|fatura ourocard|contracheque|bilhete de pagamento|resumo da fatura|boleto bancario|nota de devolucao|estorno|cancelamento)\b/;
+ const bad=/\b(?:extrato bancario|fatura (?:de|do) cartao|fatura ourocard|total da fatura|contracheque|bilhete de pagamento|resumo da fatura|boleto bancario|nota de devolucao|estorno|cancelamento)\b/;
  function receipt(lines,at=new Date()){
   if(!Array.isArray(lines))return null;
   const raw=lines.slice(0,250).map(x=>String(x).trim().replace(/\s+/g,' ').slice(0,220)).filter(Boolean);
@@ -88,7 +88,7 @@ const pfQuickCapture=(()=>{
   if(whole===null||cents===null||cents>99||whole*100+cents<=0||whole*100+cents>100000000)return text;
   return text.slice(0,match.index)+whole+','+String(cents).padStart(2,'0')+trailing;
  }
- function mount({dialog,input,say,setDraft,readFile}){
+ function mount({dialog,input,say,setDraft,readFile,reviewFile}){
   const $=id=>document.getElementById(id);
   const attach=$('pfQuickAttach'),menu=$('pfQuickAttachMenu'),mic=$('pfQuickMic'),panel=$('pfQuickVoicePanel');
   if(!attach||!menu||!mic||!panel)return;
@@ -141,6 +141,7 @@ const pfQuickCapture=(()=>{
   function cancel(){job++;reading=false;checking=false;menuState(false);panelState(false);stop(true);local?.cancel();}
   attach.addEventListener('click',()=>{if(reading||active||checking||localState)return;panelState(false);const open=menu.hidden;menuState(open);if(open)menu.querySelector('button').focus();});
   dialog.addEventListener('close',cancel);
+  dialog.addEventListener('pointerdown',e=>{if(!menu.hidden&&!menu.contains(e.target)&&!attach.contains(e.target))menuState(false);});
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&localState)local.cancel('Ditado pausado ao sair do app.');if(document.hidden&&active){stop(true);if(dialog.open)say('Ditado pausado ao sair do app. Toque no microfone para recomeçar.');}});
   dialog.addEventListener('keydown',e=>{
    if(e.key==='Escape'&&(!menu.hidden||!panel.hidden||active||localState)){
@@ -154,19 +155,21 @@ const pfQuickCapture=(()=>{
     const file=pick.files?.[0];pick.value='';
     if(!file||reading||active||localState||!dialog.open||typeof readFile!=='function')return;
     const revision=++job,before=input.value;
-    reading=true;say('Lendo o comprovante neste aparelho…');
+    reading=true;say('Lendo o anexo neste aparelho…');
     try{
-     const result=receipt(await readFile(file));
+     const {lines,bank}=await readFile(file);
      if(revision!==job||!dialog.open)return;
      if(before!==input.value){say('O comprovante não substituiu o texto que você digitou.');return;}
-     if(!result||result.unsupported){say('Use uma nota ou comprovante de compra. Extratos, faturas e contracheques continuam na área Importar.');return;}
+     if(bank){say('Confira os dados na revisão antes de importar.');reviewFile(bank,file);return;}
+     const result=receipt(lines);
+     if(!result||result.unsupported){say('Documento não reconhecido para lançamento. Para faturas, use o PDF original do Ourocard ou um CSV/OFX. Nada foi lançado.');return;}
      if(!result.cents){say('Não achei um total único e claro. Digite o valor da compra no campo abaixo. Nada foi lançado.');return;}
      const amount=(result.cents/100).toFixed(2).replace('.',','),name=result.description||'Compra';
      const words=[amount,name,result.payment,result.date].filter(Boolean).join(' ');
      setDraft(words,'receipt');
      say(result.date?'Confira o valor e a compra no campo abaixo. Toque em enviar para lançar.':'Confira o valor e a descrição. Sem data clara na nota, a sugestão usa hoje. Corrija se precisar e toque em enviar.');
     }catch{
-     if(revision===job&&dialog.open)say('Não consegui ler. Tente um PDF, JPEG ou PNG nítido de até 10 MB, ou digite o gasto.');
+     if(revision===job&&dialog.open)say('Não consegui ler. Tente um PDF, CSV, OFX, JPEG ou PNG de até 10 MB, ou digite o gasto.');
     }finally{if(revision===job)reading=false;}
    });
   }
