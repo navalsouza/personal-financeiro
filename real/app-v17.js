@@ -444,7 +444,73 @@ async function extractImage(file){
   frame.src='/real/ocr-reader.html';document.body.append(frame);
  });
 }
-function parseBBPdf(lines){const text=lines.join('\n'),year=((text.match(/\b20\d{2}\b/)||[])[0]||new Date().getFullYear());const out=[];let cat='';const cats=['Lazer','Restaurantes','Saúde','Serviços','Supermercados','Vestuário','Outros lançamentos','Compras parceladas'];for(const raw of lines){const line=normalizeDesc(raw);if(cats.some(c=>line.toLowerCase()===c.toLowerCase())){cat=line;continue}let m=line.match(/^(\d{2}\/\d{2}(?:\/(?:\d{4}|\d{2}))?)\s+(.+?)\s+(?:BR\s+)?R?\$?\s*(-?[\d.]+,\d{2})$/i);if(!m)m=line.match(/^(\d{2}\/\d{2})\s+(.+?)\s+(-?[\d.]+,\d{2})$/);if(!m)continue;const date=isoFromDMY(m[1],year),desc=normalizeDesc(m[2]),rawVal=parseMoneyBR(m[3]);if(!date||!Number.isFinite(rawVal))continue;let c=classifyTx(desc,rawVal);if(rawVal<0&&c.kind==='purchase')c={kind:'credit',countAsExpense:false};if(c.kind==='summary')continue;out.push({date,month:date.slice(0,7),description:desc,value:Math.abs(rawVal),category:categoryFor(desc,cat==='Compras parceladas'?'':cat),source:'Banco do Brasil / Ourocard',...c})}const totalM=text.match(/(?:Total da Fatura|Total)\s*(?:-?\s*R\$)?\s*([\d.]+,\d{2})/i);return{transactions:out,meta:{bank:'Banco do Brasil',statementTotal:totalM?(parseMoneyBR(totalM[1])||0):0}}}
+// Read only the detailed table in the current Ourocard layout, not the cover or
+// the "how to pay" / financing examples. Balance reconciliation is in cents.
+function pfOurocardDetailed(lines){
+ const clean=lines.map(normalizeDesc),plain=clean.map(pfBpText);
+ const start=plain.findIndex(x=>x==='LANCAMENTOS NESTA FATURA');
+ if(start<0){
+  if(plain.slice(0,140).some(x=>/\bFATURA FECHADA EM\b/.test(x)))throw Error('Não encontrei a tabela de lançamentos da fatura Ourocard. Nada foi gravado.');
+  return null;
+ }
+ const end=plain.findIndex((x,i)=>i>start&&/^TOTAL DA FATURA\b/.test(x));
+ const close=plain.slice(0,start).map(x=>x.match(/\bFATURA FECHADA EM\s+(\d{2}\/\d{2}\/\d{4})\b/)).find(Boolean);
+ const closing=close&&isoFromDMY(close[1]);
+ const cents=v=>Math.round(parseMoneyBR(v)*100);
+ const tail=/\bR\s*\$\s*([+-]?(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})$/i;
+ const first=(s)=>{const m=s.match(tail);return m?cents(m[1]):NaN};
+ const total=end<0?NaN:first(clean[end]);
+ const fail=()=>{throw Error('Os lançamentos não conferem com o total da fatura Ourocard. Nada foi gravado. Tente o CSV/OFX do cartão ou confira o PDF original.')};
+ if(!closing||!Number.isSafeInteger(total))return fail();
+ const headers=new Map([
+  ['RESTAURANTES','Alimentação'],['SUPERMERCADOS','Supermercado'],['SAUDE','Saúde'],
+  ['SERVICOS','Assinaturas/Serviços'],['VESTUARIO','Compras'],['TRANSPORTE','Transporte'],['LAZER','Lazer'],
+  ['VIAGENS',''],['BANCOS',''],['OUTROS LANCAMENTOS',''],['PAGAMENTOS/CREDITOS',''],['COMPRAS PARCELADAS','']
+ ]);
+ let prior=null,cat='',positive=0,payments=0,credits=0,installments=0,fees=0,table=false;
+ const transactions=[];
+ for(let i=start+1;i<end;i++){
+  const line=clean[i],name=plain[i];
+  if(/^DATA DESCRI(?:CAO)? PAIS VALOR$/.test(name)){table=true;cat='';continue}
+  if(!table)continue;
+  if(headers.has(name)){cat=headers.get(name);continue}
+  if(/^SUBTOTAL\b/.test(name)){cat='';continue}
+  if(/^SALDO FATURA ANTERIOR\b/.test(name)){
+   if(prior!==null)return fail();
+   prior=first(line);if(!Number.isSafeInteger(prior))return fail();continue;
+  }
+  const row=line.match(/^(\d{2}\/\d{2}(?:\/\d{4})?)\s+(.+)$/);
+  if(!row)continue;
+  const amount=row[2].match(tail);
+  if(!amount)return fail();
+  let date=isoFromDMY(row[1],Number(closing.slice(0,4)));
+  if(date>closing&&row[1].length===5)date=isoFromDMY(row[1],Number(closing.slice(0,4))-1);
+  if(!date||date>closing)return fail();
+  const description=normalizeDesc(row[2].slice(0,amount.index).replace(/\s+[A-Z]{2}\s*$/,''));
+  const value=cents(amount[1]),d=pfBpText(description);
+  if(!description||!Number.isSafeInteger(value))return fail();
+  if(value===0)continue;
+  const pay=value<0&&/^(?:PGTO\b|PAGAMENTO\b|PAGTO\b)/.test(d);
+  const part=d.match(/\bPARC[.\s]*(\d{1,2})\/(\d{1,2})(?!\d)/);
+  const parcel=part&&Number(part[1])>=1&&Number(part[1])<=Number(part[2])&&Number(part[2])>1;
+  const fee=/\b(?:IOF|I\.O\.F\.?|ENCARGOS?|ANUIDADE|JUROS|TARIFA|ROTATIVO|MULTA)\b/.test(d);
+  const kind=value<0?(pay?'payment':'credit'):parcel?'installment':fee?'fee':'purchase';
+  if(value<0){if(pay)payments-=value;else credits-=value;}
+  else {positive+=value;if(kind==='installment')installments+=value;if(kind==='fee')fees+=value;}
+  transactions.push({date,month:date.slice(0,7),statementMonth:closing.slice(0,7),description,value:Math.abs(value)/100,
+   category:categoryFor(description,cat),source:'Banco do Brasil / Ourocard',kind,countAsExpense:value>0,
+   ...(parcel?{installmentNumber:Number(part[1]),installmentTotal:Number(part[2])}:{})});
+ }
+ if(prior===null){
+  const prev=clean.slice(0,start).map(l=>l.match(/\bSaldo fatura anterior\s+R\s*\$\s*([+-]?[\d.]+,\d{2})(?=\s|$)/i)).find(Boolean);
+  if(prev)prior=cents(prev[1]);
+ }
+ if(!transactions.length||!Number.isSafeInteger(prior)||prior+positive-payments-credits!==total)return fail();
+ return {transactions,meta:{bank:'Banco do Brasil',statementTotal:total/100,statementCheck:{
+  closing,prior,positive,payments,credits,installments,fees,total
+ }}};
+}
+function parseBBPdf(lines){const detailed=pfOurocardDetailed(lines);if(detailed)return detailed;const text=lines.join('\n'),year=((text.match(/\b20\d{2}\b/)||[])[0]||new Date().getFullYear());const out=[];let cat='';const cats=['Lazer','Restaurantes','Saúde','Serviços','Supermercados','Vestuário','Outros lançamentos','Compras parceladas'];for(const raw of lines){const line=normalizeDesc(raw);if(cats.some(c=>line.toLowerCase()===c.toLowerCase())){cat=line;continue}let m=line.match(/^(\d{2}\/\d{2}(?:\/(?:\d{4}|\d{2}))?)\s+(.+?)\s+(?:BR\s+)?R?\$?\s*(-?[\d.]+,\d{2})$/i);if(!m)m=line.match(/^(\d{2}\/\d{2})\s+(.+?)\s+(-?[\d.]+,\d{2})$/);if(!m)continue;const date=isoFromDMY(m[1],year),desc=normalizeDesc(m[2]),rawVal=parseMoneyBR(m[3]);if(!date||!Number.isFinite(rawVal))continue;let c=classifyTx(desc,rawVal);if(rawVal<0&&c.kind==='purchase')c={kind:'credit',countAsExpense:false};if(c.kind==='summary')continue;out.push({date,month:date.slice(0,7),description:desc,value:Math.abs(rawVal),category:categoryFor(desc,cat==='Compras parceladas'?'':cat),source:'Banco do Brasil / Ourocard',...c})}const totalM=text.match(/(?:Total da Fatura|Total)\s*(?:-?\s*R\$)?\s*([\d.]+,\d{2})/i);return{transactions:out,meta:{bank:'Banco do Brasil',statementTotal:totalM?(parseMoneyBR(totalM[1])||0):0}}}
 
 function pfBpText(v){return String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim()}
 function pfBpEscape(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -529,7 +595,7 @@ function pfReviewBP(b){
 
 function pfBankPdfKind(lines){
  const head=pfBpText(lines.slice(0,140).join(' '));
- if(/\b(?:EXTRATO (?:DE |DA )?CONTA(?: CORRENTE)?|EXTRATO BANCARIO|SALDO EM CONTA|SALDO DO DIA)\b/.test(head))return 'statement';
+ if(/\bDATA MOVIM(?:ENTO)?[. ]+DEP[. ]+ORIGEM HISTORICO DOCUMENTO VALOR SALDO\b/.test(head)||/\b(?:EXTRATO (?:DE |DA )?CONTA(?: CORRENTE)?|EXTRATO BANCARIO|SALDO EM CONTA|SALDO DO DIA)\b/.test(head))return 'statement';
  const brand=/\b(?:BANCO DO BRASIL|OUROCARD)\b/.test(head);
  const card=/\b(?:OUROCARD|TOTAL DA FATURA|RESUMO DA FATURA|FATURA (?:DE |DO )?CARTAO|EXTRATO (?:DE |DO )?CARTAO)\b/.test(head);
  if(brand&&(card||/\bFATURA\b/.test(head)))return 'ourocard';
@@ -539,7 +605,9 @@ function pfBankPdfKind(lines){
 async function parseBankFile(file,kind,preparedLines){kind=kind||await pfSmartKind(file);if(kind==='ofx')return{format:'OFX',transactions:parseOFX(await file.text()),meta:{}};if(kind==='csv-semicolon'||kind==='csv-comma'){const txt=await file.text(),sep=kind==='csv-semicolon'?';':',';return{format:'CSV',transactions:parseDelimited(txt,sep),meta:{}}}if(kind==='pdf'||kind==='image'){const lines=preparedLines??(kind==='image'?await extractImage(file):await extractPdfLines(file));if(pfIsBP(lines))return {format:'BP Marinha',payroll:pfParseBP(lines)};const quality=lines.join(' ').replace(/[^A-Za-zÀ-ÿ0-9]/g,'').length/(Math.max(1,lines.join(' ').length));if(quality<.25)throw new Error('O PDF possui uma camada de texto pouco legível para importação automática. Tente exportar a mesma movimentação em CSV/OFX, ou use outro modelo de PDF do banco.');const r=kind==='pdf'&&pfBankPdfKind(lines)==='ourocard'?parseBBPdf(lines):{transactions:[]};if(!r.transactions.length)return{format:'Documento para conferência',transactions:[],documentLines:lines};return{format:'PDF Banco do Brasil/Ourocard',...r}}throw new Error('Formato não suportado.')}
 // Compare matching occurrences, not just the presence of a signature.
 function pfImportPlan(incoming,existing){
- const exact=new Map(),other=new Map(),quick=new Map(),key=x=>JSON.stringify([x.date||'',normalizeDesc(x.description).toUpperCase(),Number(x.value||0).toFixed(2),x.kind||'']);
+ const exact=new Map(),other=new Map(),quick=new Map(),legacyCard=new Set();
+ const legacyKey=(x,date)=>JSON.stringify([date,normalizeDesc(x.description).replace(/\s+BR$/i,'').toUpperCase(),Number(x.value||0).toFixed(2)]);
+ const key=x=>JSON.stringify([x.date||'',normalizeDesc(x.description).toUpperCase(),Number(x.value||0).toFixed(2),x.kind||'']);
  for(const x of existing){
   if(x.source==='Chat do Personal'){
    if(x.countAsExpense!==false){
@@ -548,10 +616,16 @@ function pfImportPlan(incoming,existing){
    }
    continue;
   }
+  if(x.source==='Banco do Brasil / Ourocard'&&!x.statementMonth&&/^\d{4}-\d{2}-\d{2}$/.test(x.date||''))legacyCard.add(legacyKey(x,x.date));
   const sig=txSig(x);exact.set(sig,(exact.get(sig)||0)+1);const k=key(x);if(!other.has(k))other.set(k,new Set());other.get(k).add(x.source||'')}
  return incoming.map((tx,index)=>{
   const sig=txSig(tx),count=exact.get(sig)||0;
   if(count){exact.set(sig,count-1);return{tx,index,status:'same',selected:false}}
+  if(tx.source==='Banco do Brasil / Ourocard'&&tx.statementMonth){
+   const anchored=tx.statementMonth.slice(0,4)+tx.date.slice(4);
+   if(legacyCard.has(legacyKey(tx,tx.date))||legacyCard.has(legacyKey(tx,anchored)))
+    return{tx,index,status:'same',selected:false};
+  }
   if([...(other.get(key(tx))||[])].some(source=>source!==(tx.source||'')))return{tx,index,status:'other',selected:false};
   if(typeof pfQuickExpense!=='undefined'&&(quick.get(Math.round(Number(tx.value)*100))||[]).some(x=>pfQuickExpense.conflict(tx,x)))
    return{tx,index,status:'quick',selected:false};
@@ -574,8 +648,10 @@ function pfApplyImport(previous,plan,choices,fileName,format,batchId,at,makeId){
 }
 function reviewImport(parsed,file){
  const before=JSON.stringify(state),plan=pfImportPlan(parsed.transactions||[],state.transactions||[]),suspects=plan.filter(r=>!r.selected).length;
+ const check=parsed.meta?.statementCheck;
+ const statementNote=check?'<p><strong>Fatura conferida: '+money(check.total/100)+'</strong> · Fechamento: '+pfBpEscape(pfDisplayDate(check.closing))+'</p><p class="muted">Saldo anterior '+money(check.prior/100)+' + lançamentos '+money(check.positive/100)+' − pagamentos '+money(check.payments/100)+' − créditos '+money(check.credits/100)+'. As parcelas do ciclo somam '+money(check.installments/100)+'.</p>':'';
  const status={same:'Coincide com registro existente',other:'Possível duplicidade em outra origem',quick:'Possível gasto já lançado no chat',new:'Novo'};
- openModal('<div class="row between"><h3>Revisar importação</h3><button class="ghost" id="bankReviewClose">Fechar</button></div><p><strong>'+pfBpEscape(file.name)+'</strong></p><p class="muted">'+plan.length+' encontrados; '+suspects+' coincidências desmarcadas. Confira se são compras distintas. Nenhum registro antigo será excluído. Pagamentos de fatura não são contados como novas despesas.</p><div id="bankReviewTotals" role="status"></div><div class="import-preview"><table><tr><th>Incluir</th><th>Data</th><th>Descrição</th><th>Conferência</th><th>Categoria</th><th>Tipo</th><th>Valor</th></tr>'+plan.map(({tx:x,index:i,status:k,selected})=>'<tr><td><input class="imp-pick" data-i="'+i+'" type="checkbox" '+(selected?'checked':'')+' aria-label="Incluir lançamento '+(i+1)+'"></td><td>'+pfBpEscape(pfDisplayDate(x.date))+'</td><td>'+pfBpEscape(x.description)+'</td><td>'+status[k]+'</td><td><select class="imp-cat" data-i="'+i+'">'+TX_CATEGORIES.map(c=>'<option '+(c===x.category?'selected':'')+'>'+pfBpEscape(c)+'</option>').join('')+'</select></td><td>'+pfBpEscape(txKindLabel(x.kind))+'</td><td>'+money(x.value)+'</td></tr>').join('')+'</table></div><button class="primary" id="confirmBankImport">Confirmar selecionados</button>');
+ openModal('<div class="row between"><h3>Revisar importação</h3><button class="ghost" id="bankReviewClose">Fechar</button></div><p><strong>'+pfBpEscape(file.name)+'</strong></p>'+statementNote+'<p class="muted">'+plan.length+' encontrados; '+suspects+' coincidências desmarcadas. Confira se são compras distintas. Nenhum registro antigo será excluído. Pagamentos de fatura não são contados como novas despesas.</p><div id="bankReviewTotals" role="status"></div><div class="import-preview"><table><tr><th>Incluir</th><th>Data</th><th>Descrição</th><th>Conferência</th><th>Categoria</th><th>Tipo</th><th>Valor</th></tr>'+plan.map(({tx:x,index:i,status:k,selected})=>'<tr><td><input class="imp-pick" data-i="'+i+'" type="checkbox" '+(selected?'checked':'')+' aria-label="Incluir lançamento '+(i+1)+'"></td><td>'+pfBpEscape(pfDisplayDate(x.date))+'</td><td>'+pfBpEscape(x.description)+'</td><td>'+status[k]+'</td><td><select class="imp-cat" data-i="'+i+'">'+TX_CATEGORIES.map(c=>'<option '+(c===x.category?'selected':'')+'>'+pfBpEscape(c)+'</option>').join('')+'</select></td><td>'+pfBpEscape(txKindLabel(x.kind))+'</td><td>'+money(x.value)+'</td></tr>').join('')+'</table></div><button class="primary" id="confirmBankImport">Confirmar selecionados</button>');
  const picks=()=>Array.from(document.querySelectorAll('.imp-pick')).filter(x=>x.checked).map(x=>Number(x.dataset.i));
  function totals(){const ids=picks(),spend=ids.reduce((n,i)=>n+(plan[i].tx.countAsExpense!==false?plan[i].tx.value:0),0);$('#bankReviewTotals').textContent=ids.length+' selecionados · Despesas: '+money(spend);$('#confirmBankImport').disabled=!ids.length}
  document.querySelectorAll('.imp-pick').forEach(x=>x.onchange=totals);totals();$('#bankReviewClose').onclick=closeModal;
@@ -1299,11 +1375,13 @@ if(typeof pfQuickExpense!=='undefined')pfQuickExpense.mount({
    if(pfIsBP(lines))return {bank:await parseBankFile(file,kind,lines)};
    const doc=pfBankPdfKind(lines);
    if(doc==='ourocard'&&kind==='pdf'){
-    const bank=await parseBankFile(file,kind,lines);
+    let bank;
+    try{bank=await parseBankFile(file,kind,lines)}
+    catch(e){if(/^(?:Os lançamentos não conferem|Não encontrei a tabela)/.test(e.message))return {notice:e.message};throw e;}
     if(bank.transactions?.length)return {bank};
     return {notice:'Este PDF é do BB/Ourocard, mas não consegui separar os lançamentos neste modelo. Tente o CSV ou OFX do cartão. Nada foi lançado.'};
    }
-   if(doc)return {notice:'Este anexo parece uma fatura ou extrato, não uma nota de compra. Para este formato, use o CSV ou OFX exportado pelo banco. Nada foi lançado.'};
+   if(doc)return {notice:'Este anexo parece uma fatura ou extrato, não uma nota de compra. Se for extrato da conta, não importe como gasto do cartão. Para a fatura, use o PDF Ourocard, CSV ou OFX do cartão. Nada foi lançado.'};
    return {lines,isPdf:kind==='pdf'};
   }
   throw Error('Anexe um PDF, CSV, OFX, JPEG ou PNG.');
