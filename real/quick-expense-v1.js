@@ -51,7 +51,7 @@ const pfQuickExpense=(()=>{
   return Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=3*oneDay
    &&Math.round(Number(candidate.value)*100)===Math.round(Number(other.value)*100);
  }
- function mount({read,insert,undo,category,format,readFile}){
+ function mount({read,insert,undo,category,format,readFile,reviewFile}){
   const $=id=>document.getElementById(id);
   const dialog=$('pfQuickDialog'),launch=$('pfQuickLaunch'),form=$('pfQuickForm');
   if(!dialog||!launch||!form)return;
@@ -71,7 +71,7 @@ const pfQuickExpense=(()=>{
   const resetConflict=()=>{confirmation=null;override.hidden=true;};
   dialog.addEventListener('close',()=>{resetConflict();launch.focus();});
   input.addEventListener('input',()=>{if(!input.value.trim())captureKind=null;if(confirmation){resetConflict();say('');}});
-  if(typeof pfQuickCapture!=='undefined')pfQuickCapture.mount({dialog,input,say,readFile,setDraft(value,kind){
+  if(typeof pfQuickCapture!=='undefined')pfQuickCapture.mount({dialog,input,say,readFile,reviewFile,setDraft(value,kind){
    resetConflict();input.value=value;captureKind=kind;input.focus();
   }});
   function saveMessage(confirmed=false){

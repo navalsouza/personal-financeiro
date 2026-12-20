@@ -9,10 +9,12 @@ function fakeReader(kind){
  addEventListener('message',e=>{
   if(e.source!==parent||e.data?.type!=='pf-${kind}-extract')return;
   if(!(e.data.buffer instanceof ArrayBuffer))return;
-  const suspect=new Uint8Array(e.data.buffer).at(-1)===0x58;
-  parent.postMessage({type:'pf-${kind}-result',id:e.data.id,${isPdf?'scans:[],':''}lines:suspect
+  const marker=new Uint8Array(e.data.buffer).at(-1);
+  const suspect=marker===0x58;
+  const bank=marker===0x42?['BANCO DO BRASIL OUROCARD','FATURA 2026','Supermercados','01/12 SUPERMERCADO TESTE BR 87,40','Compras parceladas','02/12 DROGARIA TESTE PARC 02/03 BR 40,00','03/12 PAGAMENTO DA FATURA BR -200,00']:marker===0x50?['MARINHA DO BRASIL - PAPEM - FICTICIO','BILHETE DE PAGAMENTO','MES DE PAGAMENTO: NOVEMBRO / 2026','ESTADO: EM PAGAMENTO','DESCRICAO PAGAMENTOS DESCONTOS','SOLDO 1.000,00 -','FUSMA - 50,00','TOTAL PAGAMENTO TOTAL DESCONTO TOTAL LIQUIDO','R$ 1.000,00 R$ 50,00 R$ 950,00']:null;
+  parent.postMessage({type:'pf-${kind}-result',id:e.data.id,${isPdf?'scans:[],':''}lines:bank??(suspect
    ?['CUPOM FISCAL','TOTAL 23,40','VALOR PAGO 70,00']
-   :['CUPOM FISCAL','ESTABELECIMENTO: Mercado Central','DATA DA COMPRA: 18/12/2026','VALOR TOTAL R$ 87,40','FORMA DE PAGAMENTO: PIX']},'*');
+   :['CUPOM FISCAL','ESTABELECIMENTO: Mercado Central','DATA DA COMPRA: 18/12/2026','VALOR TOTAL R$ 87,40','FORMA DE PAGAMENTO: PIX'])},'*');
  },{once:true});
  parent.postMessage({type:'pf-${kind}-ready'},'*');
  `;
@@ -68,12 +70,12 @@ try{
   const launch=page.getByRole('button',{name:'Lançar gasto'});await launch.click();
   const d=page.getByRole('dialog'),input=d.getByRole('textbox'),entries=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k))?.transactions??[],key);
   await d.getByRole('button',{name:'Anexar',exact:true}).click();
-  for(const name of ['Arquivo PDF','Imagem da galeria','Escanear nota'])assert.ok(await d.getByRole('button',{name,exact:true}).isVisible());
+  for(const name of ['Arquivos','Fotos','Câmera'])assert.ok(await d.getByRole('button',{name,exact:true}).isVisible());
   assert.equal(await d.locator('#pfQuickCameraPicker').getAttribute('capture'),'environment');
   for(const [button,id,file] of [
-   ['Arquivo PDF','pfQuickFilePicker',{name:'compra.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\n%%EOF')}],
-   ['Imagem da galeria','pfQuickPhotoPicker',{name:'compra.jpg',mimeType:'image/jpeg',buffer:jpeg}],
-   ['Escanear nota','pfQuickCameraPicker',{name:'compra.png',mimeType:'image/png',buffer:Buffer.from([137,80,78,71,13,10,26,10,0])}]
+   ['Arquivos','pfQuickFilePicker',{name:'compra.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\n%%EOF')}],
+   ['Fotos','pfQuickPhotoPicker',{name:'compra.jpg',mimeType:'image/jpeg',buffer:jpeg}],
+   ['Câmera','pfQuickCameraPicker',{name:'compra.png',mimeType:'image/png',buffer:Buffer.from([137,80,78,71,13,10,26,10,0])}]
   ]){
    if(!(await d.getByRole('button',{name:button,exact:true}).isVisible()))await d.getByRole('button',{name:'Anexar',exact:true}).click();
    const picker=page.waitForEvent('filechooser');
@@ -145,8 +147,51 @@ try{
    await launch.click();
    assert.equal(await input.inputValue(),'');
   }
+  if(mode==='android'){
+   const launchFile=async(file)=>{
+    if(!(await d.isVisible()))await launch.click();
+    await d.getByRole('button',{name:'Anexar',exact:true}).click();
+    const attachMenu=d.getByRole('group',{name:'Anexar ao chat'});
+    assert.deepEqual(await attachMenu.getByRole('button').allTextContents(),['Câmera','Fotos','Arquivos']);
+    const bounds=await attachMenu.boundingBox(),toolbar=await d.locator('.pf-quick-composer').boundingBox();
+    assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width&&bounds.y+bounds.height<=toolbar.y);
+    const chooser=page.waitForEvent('filechooser');
+    await attachMenu.getByRole('button',{name:'Arquivos'}).click();
+    await (await chooser).setFiles(file);
+   };
+   const statement={name:'fatura-teste.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\n%%EOFB')};
+   await launchFile(statement);
+   await page.getByRole('heading',{name:'Revisar importação'}).waitFor();
+   assert.equal(await d.isVisible(),false);
+   assert.equal((await entries()).length,2);
+   const pharmacy=page.getByRole('row').filter({hasText:'DROGARIA TESTE PARC 02/03'});
+   assert.match(await pharmacy.innerText(),/Parcela/);
+   assert.equal(await pharmacy.getByRole('combobox').inputValue(),'Saúde');
+   await page.getByRole('button',{name:'Confirmar selecionados'}).click();
+   await page.getByRole('heading',{name:'Últimas importações'}).waitFor();
+   const saved=await entries();
+   assert.equal(saved.length,5);
+   assert.equal(saved.find(x=>x.category==='Supermercado'&&x.source!=='Chat do Personal').value,87.4);
+   assert.equal(saved.find(x=>x.kind==='payment').countAsExpense,false);
+   await launchFile(statement);
+   await page.getByRole('heading',{name:'Revisar importação'}).waitFor();
+   assert.equal(await page.getByRole('button',{name:'Confirmar selecionados'}).isDisabled(),true);
+   await page.locator('#bankReviewClose').click();
+   await launchFile({name:'cartao.csv',mimeType:'text/csv',buffer:Buffer.from('Data;Descrição;Valor\n01/12/2026;POSTO TESTE;15,00')});
+   await page.getByRole('heading',{name:'Revisar importação'}).waitFor();
+   assert.equal(await page.locator('.imp-cat').inputValue(),'Transporte');
+   await page.locator('#bankReviewClose').click();
+   await launchFile({name:'cartao.ofx',mimeType:'application/x-ofx',buffer:Buffer.from('OFXHEADER:100\n<OFX><BANKTRANLIST><STMTTRN><DTPOSTED>20261201<TRNAMT>45.80<NAME>LANCHONETE TESTE</STMTTRN></BANKTRANLIST></OFX>')});
+   await page.getByRole('heading',{name:'Revisar importação'}).waitFor();
+   assert.equal(await page.locator('.imp-cat').inputValue(),'Alimentação');
+   await page.locator('#bankReviewClose').click();
+   await launchFile({name:'bp-teste.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\n%%EOFP')});
+   await page.getByRole('heading',{name:'Revisar contracheque'}).waitFor();
+   await page.locator('#bpClose').click();
+   assert.deepEqual(await entries(),saved);
+  }
   assert.deepEqual(reqs,[]);assert.deepEqual(errors,[]);
   await ctx.close();
  }
 }finally{await browser.close();}
-console.log('Captura no chat: três seletores, sugestão sem salvar, conflito, voz local/online/indisponível e abandono seguro.');
+console.log('Captura no chat: menu com três seletores, fatura PDF/CSV/OFX e contracheque, revisão sem salvar, duplicidade, voz local/online/indisponível e abandono seguro.');
