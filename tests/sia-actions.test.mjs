@@ -6,7 +6,7 @@ const js=readFileSync(new URL('../real/app-v17.js',import.meta.url),'utf8');
 const sw=readFileSync(new URL('../real/sw.js',import.meta.url),'utf8');
 for(const id of ['pfActions','pfAddFile','pfSmartFile','importFile','pfGoogleHome'])assert.equal([...html.matchAll(new RegExp('id="'+id+'"','g'))].length,1);
 assert.match(html,/accept="\.json,\.pdf,\.csv,\.ofx,\.txt/);
-assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v38-reconhecer-extrato/);
+assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v39-conferencia-ourocard/);
 const start=js.indexOf('async function pfSmartKind('),end=js.indexOf("$('#pfAddFile').onclick=",start);
 assert.ok(start>=0&&end>start);
 const calls=[],ctx={toast:message=>calls.push(['message',message]),importLocalBackup:async f=>calls.push(['backup',f.name]),handleBankImport:async(f,kind)=>calls.push(['bank',f.name,kind]),render:()=>calls.push(['render']),page:'home'};
@@ -334,3 +334,31 @@ console.log('OCR: assinatura JPEG/PNG e documentos genéricos não tratados como
  console.log('Recebimento: confirmação persistente mesmo sem mudanças, falha explícita e revisão visível somente com pendência.');
 }
 
+
+{
+ const part=(a,b)=>js.slice(js.indexOf(a),js.indexOf(b,js.indexOf(a)+1));
+ const c={state:{categoryRules:[]}};
+ vm.runInNewContext(part('function isoFromDMY(','async function extractPdfLines(')
+  +part('function pfOurocardDetailed(','function pfBpCategory(')
+  +part('function pfBankPdfKind(','function pfApplyImport('),c);
+ const lines=['OUROCARD','Fatura fechada em 12/01/2027',
+  '22/12 SIMULAÇÃO PAGAMENTO BR R$ 200,00','Lançamentos nesta fatura','Data Descrição País Valor',
+  'SALDO FATURA ANTERIOR BR R$ 140,00','Pagamentos/Créditos','02/01 PAGAMENTO TESTE BR R$ -130,00',
+  '03/01 LOJA TESTE PARC 02/04 BR R$ -10,00','Compras parceladas','18/12 FARMACIA TESTE PARC 02/03 BR R$ 60,00',
+  'Outros lançamentos','04/01 IOF TESTE BR R$ 2,00','Total da Fatura R$ 62,00',
+  '05/01 FORA DA TABELA BR R$ 500,00'];
+ const out=c.parseBBPdf(lines);
+ assert.deepEqual(JSON.parse(JSON.stringify(out.meta.statementCheck)),{closing:'2027-01-12',prior:14000,
+  positive:6200,payments:13000,credits:1000,installments:6000,fees:200,total:6200});
+ assert.deepEqual(Array.from(out.transactions,x=>x.kind),['payment','credit','installment','fee']);
+ assert.equal(out.transactions[2].date,'2026-12-18');assert.equal(out.transactions[2].statementMonth,'2027-01');
+ assert.equal(out.transactions[2].installmentNumber,2);assert.equal(out.transactions[2].installmentTotal,3);
+ assert.equal(out.transactions[1].countAsExpense,false);
+ assert.throws(()=>c.parseBBPdf(lines.map(x=>x.replace('Total da Fatura R$ 62,00','Total da Fatura R$ 62,01'))),/não conferem/);
+ assert.throws(()=>c.parseBBPdf(lines.filter(x=>x!=='Lançamentos nesta fatura')),/tabela/);
+ assert.deepEqual(Array.from(c.pfImportPlan(out.transactions,out.transactions),x=>x.selected),[false,false,false,false]);
+ const old={...out.transactions[2],statementMonth:undefined,date:'2027-12-18',kind:'purchase'};
+ assert.equal(c.pfImportPlan([out.transactions[2]],[old])[0].selected,false);
+ assert.equal(c.pfBankPdfKind(['SISBB','BANCO DO BRASIL','Data Movim. Dep. Origem Histórico Documento Valor Saldo']),'statement');
+ console.log('Ourocard: tabela isolada, fechamento em centavos, virada do ano, duplicidade legada e exclusão de extrato.');
+}

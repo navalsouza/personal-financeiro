@@ -11,7 +11,7 @@ function fakeReader(kind){
   if(!(e.data.buffer instanceof ArrayBuffer))return;
   const marker=new Uint8Array(e.data.buffer).at(-1);
   const suspect=marker===0x58;
-  const bank=marker===0x42?[...Array(40).fill('Linha inicial de exemplo'),'BANCO DO BRASIL OUROCARD','FATURA 2026','Supermercados','01/12 SUPERMERCADO TESTE BR 87,40','Compras parceladas','02/12 DROGARIA TESTE PARC 02/03 BR 40,00','03/12 PAGAMENTO DA FATURA BR -200,00']:marker===0x45?['BANCO DO BRASIL','EXTRATO DE CONTA CORRENTE','01/12/2026 MOVIMENTO TESTE R$ 40,00','TOTAL 40,00']:marker===0x47?['CARTAO EXEMPLO','EXTRATO DO CARTAO','TOTAL 200,00']:marker===0x50?['MARINHA DO BRASIL - PAPEM - FICTICIO','BILHETE DE PAGAMENTO','MES DE PAGAMENTO: NOVEMBRO / 2026','ESTADO: EM PAGAMENTO','DESCRICAO PAGAMENTOS DESCONTOS','SOLDO 1.000,00 -','FUSMA - 50,00','TOTAL PAGAMENTO TOTAL DESCONTO TOTAL LIQUIDO','R$ 1.000,00 R$ 50,00 R$ 950,00']:null;
+  const bank=marker===0x42?[...Array(40).fill('Linha inicial de exemplo'),'BANCO DO BRASIL OUROCARD','FATURA 2026','Fatura fechada em 16/12/2026','12/12 R$ 10,00 pagamento simulado BR R$ 149,99','Lançamentos nesta fatura','Data Descrição País Valor','SALDO FATURA ANTERIOR BR R$ 200,00','Supermercados','01/12 SUPERMERCADO TESTE BR R$ 87,40','Compras parceladas','02/12 DROGARIA TESTE PARC 02/03 BR R$ 40,00','Pagamentos/Créditos','03/12 PAGAMENTO DA FATURA BR R$ -200,00','Total da Fatura R$ 127,40']:marker===0x45?['BANCO DO BRASIL','EXTRATO DE CONTA CORRENTE','01/12/2026 MOVIMENTO TESTE R$ 40,00','TOTAL 40,00']:marker===0x47?['CARTAO EXEMPLO','EXTRATO DO CARTAO','TOTAL 200,00']:marker===0x50?['MARINHA DO BRASIL - PAPEM - FICTICIO','BILHETE DE PAGAMENTO','MES DE PAGAMENTO: NOVEMBRO / 2026','ESTADO: EM PAGAMENTO','DESCRICAO PAGAMENTOS DESCONTOS','SOLDO 1.000,00 -','FUSMA - 50,00','TOTAL PAGAMENTO TOTAL DESCONTO TOTAL LIQUIDO','R$ 1.000,00 R$ 50,00 R$ 950,00']:null;
   parent.postMessage({type:'pf-${kind}-result',id:e.data.id,${isPdf?'scans:[],':''}lines:bank??(suspect
    ?['CUPOM FISCAL','TOTAL 23,40','VALOR PAGO 70,00']
    :['CUPOM FISCAL','ESTABELECIMENTO: Mercado Central','DATA DA COMPRA: 18/12/2026','VALOR TOTAL R$ 87,40','FORMA DE PAGAMENTO: PIX'])},'*');
@@ -169,6 +169,7 @@ try{
    const statement={name:'fatura-teste.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\n%%EOFB')};
    await launchFile(statement);
    await page.getByRole('heading',{name:'Revisar importação'}).waitFor();
+   await page.getByText('Fatura conferida:',{exact:false}).waitFor();
    assert.equal(await d.isVisible(),false);
    assert.equal((await entries()).length,2);
    const pharmacy=page.getByRole('row').filter({hasText:'DROGARIA TESTE PARC 02/03'});
