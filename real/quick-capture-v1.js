@@ -157,13 +157,14 @@ const pfQuickCapture=(()=>{
     const revision=++job,before=input.value;
     reading=true;say('Lendo o anexo neste aparelho…');
     try{
-     const {lines,bank}=await readFile(file);
+     const {lines,bank,notice,isPdf}=await readFile(file);
      if(revision!==job||!dialog.open)return;
      if(before!==input.value){say('O comprovante não substituiu o texto que você digitou.');return;}
+     if(notice){say(notice);return;}
      if(bank){say('Confira os dados na revisão antes de importar.');reviewFile(bank,file);return;}
      const result=receipt(lines);
      if(!result||result.unsupported){say('Documento não reconhecido para lançamento. Para faturas, use o PDF original do Ourocard ou um CSV/OFX. Nada foi lançado.');return;}
-     if(!result.cents){say('Não achei um total único e claro. Digite o valor da compra no campo abaixo. Nada foi lançado.');return;}
+     if(!result.cents){say(isPdf?'Não reconheci este PDF como fatura compatível nem encontrei um valor único de compra. Se for extrato ou fatura, tente o CSV ou OFX do banco. Nada foi lançado.':'Não achei um total único e claro. Digite o valor da compra no campo abaixo. Nada foi lançado.');return;}
      const amount=(result.cents/100).toFixed(2).replace('.',','),name=result.description||'Compra';
      const words=[amount,name,result.payment,result.date].filter(Boolean).join(' ');
      setDraft(words,'receipt');

@@ -527,7 +527,16 @@ function pfReviewBP(b){
  $('#bpConfirm').onclick=()=>{try{if(JSON.stringify(state)!==before)throw Error('Dados alterados durante a revisão. Abra novamente o BP.');const choice=$('#bpSource').value,date=$('#bpDate').value;if(choice!=='history'&&!confirm('Confirma que o valor líquido já foi creditado na conta na data informada e ainda não está registrado?'))return;const next=pfBpApply(state,b,choice,date);pfBeforeReplace(before);pfWriteLocal(next);state=next;closeModal();page='income';render();pfCloud.changed();toast('BP importado e conferido.');}catch(e){alert('Importação bloqueada: '+e.message)}};
 }
 
-async function parseBankFile(file,kind,preparedLines){kind=kind||await pfSmartKind(file);if(kind==='ofx')return{format:'OFX',transactions:parseOFX(await file.text()),meta:{}};if(kind==='csv-semicolon'||kind==='csv-comma'){const txt=await file.text(),sep=kind==='csv-semicolon'?';':',';return{format:'CSV',transactions:parseDelimited(txt,sep),meta:{}}}if(kind==='pdf'||kind==='image'){const lines=preparedLines??(kind==='image'?await extractImage(file):await extractPdfLines(file));if(pfIsBP(lines))return {format:'BP Marinha',payroll:pfParseBP(lines)};const quality=lines.join(' ').replace(/[^A-Za-zÀ-ÿ0-9]/g,'').length/(Math.max(1,lines.join(' ').length));if(quality<.25)throw new Error('O PDF possui uma camada de texto pouco legível para importação automática. Tente exportar a mesma movimentação em CSV/OFX, ou use outro modelo de PDF do banco.');const identifiedBank=/\b(?:BANCO DO BRASIL|OUROCARD)\b/.test(pfBpText(lines.join(' ')));const r=identifiedBank&&kind==='pdf'?parseBBPdf(lines):{transactions:[]};if(!r.transactions.length)return{format:'Documento para conferência',transactions:[],documentLines:lines};return{format:'PDF Banco do Brasil/Ourocard',...r}}throw new Error('Formato não suportado.')}
+function pfBankPdfKind(lines){
+ const head=pfBpText(lines.slice(0,140).join(' '));
+ if(/\b(?:EXTRATO (?:DE |DA )?CONTA(?: CORRENTE)?|EXTRATO BANCARIO|SALDO EM CONTA|SALDO DO DIA)\b/.test(head))return 'statement';
+ const brand=/\b(?:BANCO DO BRASIL|OUROCARD)\b/.test(head);
+ const card=/\b(?:OUROCARD|TOTAL DA FATURA|RESUMO DA FATURA|FATURA (?:DE |DO )?CARTAO|EXTRATO (?:DE |DO )?CARTAO)\b/.test(head);
+ if(brand&&(card||/\bFATURA\b/.test(head)))return 'ourocard';
+ if(card||/\b(?:FATURA|EXTRATO)\b/.test(pfBpText(lines.slice(0,12).join(' '))))return 'statement';
+ return '';
+}
+async function parseBankFile(file,kind,preparedLines){kind=kind||await pfSmartKind(file);if(kind==='ofx')return{format:'OFX',transactions:parseOFX(await file.text()),meta:{}};if(kind==='csv-semicolon'||kind==='csv-comma'){const txt=await file.text(),sep=kind==='csv-semicolon'?';':',';return{format:'CSV',transactions:parseDelimited(txt,sep),meta:{}}}if(kind==='pdf'||kind==='image'){const lines=preparedLines??(kind==='image'?await extractImage(file):await extractPdfLines(file));if(pfIsBP(lines))return {format:'BP Marinha',payroll:pfParseBP(lines)};const quality=lines.join(' ').replace(/[^A-Za-zÀ-ÿ0-9]/g,'').length/(Math.max(1,lines.join(' ').length));if(quality<.25)throw new Error('O PDF possui uma camada de texto pouco legível para importação automática. Tente exportar a mesma movimentação em CSV/OFX, ou use outro modelo de PDF do banco.');const r=kind==='pdf'&&pfBankPdfKind(lines)==='ourocard'?parseBBPdf(lines):{transactions:[]};if(!r.transactions.length)return{format:'Documento para conferência',transactions:[],documentLines:lines};return{format:'PDF Banco do Brasil/Ourocard',...r}}throw new Error('Formato não suportado.')}
 // Compare matching occurrences, not just the presence of a signature.
 function pfImportPlan(incoming,existing){
  const exact=new Map(),other=new Map(),quick=new Map(),key=x=>JSON.stringify([x.date||'',normalizeDesc(x.description).toUpperCase(),Number(x.value||0).toFixed(2),x.kind||'']);
@@ -1287,10 +1296,15 @@ if(typeof pfQuickExpense!=='undefined')pfQuickExpense.mount({
   if(kind==='ofx'||kind.startsWith('csv-'))return {bank:await parseBankFile(file,kind)};
   if(kind==='pdf'||kind==='image'){
    const lines=await (kind==='pdf'?extractPdfLines(file):extractImage(file));
-   const header=pfBpText(lines.slice(0,30).join(' '));
-   if(pfIsBP(lines)||(kind==='pdf'&&/\b(?:BANCO DO BRASIL|OUROCARD)\b/.test(header)&&/\b(?:FATURA|OUROCARD)\b/.test(header)))
-    return {bank:await parseBankFile(file,kind,lines)};
-   return {lines};
+   if(pfIsBP(lines))return {bank:await parseBankFile(file,kind,lines)};
+   const doc=pfBankPdfKind(lines);
+   if(doc==='ourocard'&&kind==='pdf'){
+    const bank=await parseBankFile(file,kind,lines);
+    if(bank.transactions?.length)return {bank};
+    return {notice:'Este PDF é do BB/Ourocard, mas não consegui separar os lançamentos neste modelo. Tente o CSV ou OFX do cartão. Nada foi lançado.'};
+   }
+   if(doc)return {notice:'Este anexo parece uma fatura ou extrato, não uma nota de compra. Para este formato, use o CSV ou OFX exportado pelo banco. Nada foi lançado.'};
+   return {lines,isPdf:kind==='pdf'};
   }
   throw Error('Anexe um PDF, CSV, OFX, JPEG ou PNG.');
  },

@@ -11,7 +11,7 @@ function fakeReader(kind){
   if(!(e.data.buffer instanceof ArrayBuffer))return;
   const marker=new Uint8Array(e.data.buffer).at(-1);
   const suspect=marker===0x58;
-  const bank=marker===0x42?['BANCO DO BRASIL OUROCARD','FATURA 2026','Supermercados','01/12 SUPERMERCADO TESTE BR 87,40','Compras parceladas','02/12 DROGARIA TESTE PARC 02/03 BR 40,00','03/12 PAGAMENTO DA FATURA BR -200,00']:marker===0x50?['MARINHA DO BRASIL - PAPEM - FICTICIO','BILHETE DE PAGAMENTO','MES DE PAGAMENTO: NOVEMBRO / 2026','ESTADO: EM PAGAMENTO','DESCRICAO PAGAMENTOS DESCONTOS','SOLDO 1.000,00 -','FUSMA - 50,00','TOTAL PAGAMENTO TOTAL DESCONTO TOTAL LIQUIDO','R$ 1.000,00 R$ 50,00 R$ 950,00']:null;
+  const bank=marker===0x42?[...Array(40).fill('Linha inicial de exemplo'),'BANCO DO BRASIL OUROCARD','FATURA 2026','Supermercados','01/12 SUPERMERCADO TESTE BR 87,40','Compras parceladas','02/12 DROGARIA TESTE PARC 02/03 BR 40,00','03/12 PAGAMENTO DA FATURA BR -200,00']:marker===0x45?['BANCO DO BRASIL','EXTRATO DE CONTA CORRENTE','01/12/2026 MOVIMENTO TESTE R$ 40,00','TOTAL 40,00']:marker===0x47?['CARTAO EXEMPLO','EXTRATO DO CARTAO','TOTAL 200,00']:marker===0x50?['MARINHA DO BRASIL - PAPEM - FICTICIO','BILHETE DE PAGAMENTO','MES DE PAGAMENTO: NOVEMBRO / 2026','ESTADO: EM PAGAMENTO','DESCRICAO PAGAMENTOS DESCONTOS','SOLDO 1.000,00 -','FUSMA - 50,00','TOTAL PAGAMENTO TOTAL DESCONTO TOTAL LIQUIDO','R$ 1.000,00 R$ 50,00 R$ 950,00']:null;
   parent.postMessage({type:'pf-${kind}-result',id:e.data.id,${isPdf?'scans:[],':''}lines:bank??(suspect
    ?['CUPOM FISCAL','TOTAL 23,40','VALOR PAGO 70,00']
    :['CUPOM FISCAL','ESTABELECIMENTO: Mercado Central','DATA DA COMPRA: 18/12/2026','VALOR TOTAL R$ 87,40','FORMA DE PAGAMENTO: PIX'])},'*');
@@ -159,6 +159,13 @@ try{
     await attachMenu.getByRole('button',{name:'Arquivos'}).click();
     await (await chooser).setFiles(file);
    };
+   for(const [name,marker] of [['extrato-conta-bb.pdf','E'],['extrato-cartao.pdf','G']]){
+    await launchFile({name,mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\n%%EOF'+marker)});
+    await d.getByText('Este anexo parece uma fatura ou extrato', {exact:false}).waitFor();
+    assert.equal(await input.inputValue(),'');
+    assert.equal((await entries()).length,2);
+    assert.equal(await page.getByRole('heading',{name:'Revisar importação'}).isVisible(),false);
+   }
    const statement={name:'fatura-teste.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\n%%EOFB')};
    await launchFile(statement);
    await page.getByRole('heading',{name:'Revisar importação'}).waitFor();

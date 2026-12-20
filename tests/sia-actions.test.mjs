@@ -6,7 +6,7 @@ const js=readFileSync(new URL('../real/app-v17.js',import.meta.url),'utf8');
 const sw=readFileSync(new URL('../real/sw.js',import.meta.url),'utf8');
 for(const id of ['pfActions','pfAddFile','pfSmartFile','importFile','pfGoogleHome'])assert.equal([...html.matchAll(new RegExp('id="'+id+'"','g'))].length,1);
 assert.match(html,/accept="\.json,\.pdf,\.csv,\.ofx,\.txt/);
-assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v37-anexos-chat/);
+assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v38-reconhecer-extrato/);
 const start=js.indexOf('async function pfSmartKind('),end=js.indexOf("$('#pfAddFile').onclick=",start);
 assert.ok(start>=0&&end>start);
 const calls=[],ctx={toast:message=>calls.push(['message',message]),importLocalBackup:async f=>calls.push(['backup',f.name]),handleBankImport:async(f,kind)=>calls.push(['bank',f.name,kind]),render:()=>calls.push(['render']),page:'home'};
@@ -27,7 +27,7 @@ await ctx.pfSmartImport(file('falso.csv','nome;cidade\nA;B'));assert.equal(calls
 assert.match(js,/if\(pfIsBP\(lines\)\)/);
 assert.match(js,/pfValidateBackup\(parsed\)/);
 assert.match(js,/pfBeforeReplace\(raw\)/);
-const parserStart=js.indexOf('async function parseBankFile('),parserEnd=js.indexOf('function reviewImport(',parserStart);
+const parserStart=js.indexOf('function pfBankPdfKind('),parserEnd=js.indexOf('function reviewImport(',parserStart);
 assert.ok(parserStart>=0&&parserEnd>parserStart);
 ctx.parseOFX=()=>['ofx'];ctx.parseDelimited=(text,sep)=>[sep];ctx.extractPdfLines=async()=>['BP'];ctx.pfIsBP=()=>true;ctx.pfParseBP=()=>({test:true});
 vm.runInNewContext(js.slice(parserStart,parserEnd),ctx);
