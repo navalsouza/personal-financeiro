@@ -35,3 +35,19 @@ assert.throws(()=>S.parseOfx(syntheticOfx.replace('<STMTRS>','<STMTRS><CCSTMTRS>
 assert.throws(()=>S.parseOfx(syntheticOfx.replace('unique5','unique4')),/identificador/);
 assert.throws(()=>S.parseOfx(syntheticOfx.replace('20260207000000<TRNAMT>','20260231000000<TRNAMT>')),/completas/);
 console.log('Extrato: OFX bancário, PDF BB conferido em centavos, entradas, aplicações e possíveis correspondências separados.');
+
+const prev={...a,id:'anterior',at:'2026-02-08T15:00:00Z'};
+const newest={...b,id:'novo',from:'2026-01-31',to:'2026-03-01',balanceDate:'2026-03-01',at:'2026-03-02T10:00:00Z',
+ rows:[{date:'2026-01-31',label:'Crédito de outro mês',cents:99999,kind:'payroll'},...b.rows,
+ {date:'2026-02-08',label:'Compra com Cartão',cents:-1234,kind:'review'},
+ {date:'2026-03-01',label:'Compra com Cartão',cents:-90800,kind:'review'}]};
+const panel=S.monthView([prev,newest],'2026-02',{
+ incomeEntries:[{date:'2026-02-03',value:1000}],
+ transactions:[{date:'2026-02-04',value:300,kind:'payment',source:'Banco do Brasil / Ourocard'}]
+});
+assert.equal(panel.id,'novo');assert.equal(panel.other,1);assert.equal(panel.from,'2026-02-03');assert.equal(panel.to,'2026-02-08');
+assert.equal(panel.inflow,100000);assert.equal(panel.outflow,50684);assert.equal(panel.balanceDate,null);
+assert.equal(panel.payrollMatches,1);assert.equal(panel.cardMatches,1);
+assert.equal(panel.debitPurchases,1234);assert.equal(panel.otherDebits,3450);assert.equal(panel.fees,1000);
+assert.equal(S.monthView([prev],'2026-04',{}),null);
+console.log('Extrato nas telas: recorte por mês sem somar períodos sobrepostos e correspondências sem gravar lançamentos.');

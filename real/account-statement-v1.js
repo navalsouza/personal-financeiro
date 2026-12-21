@@ -124,7 +124,28 @@ const pfAccountStatement=(()=>{
   });
   return {...sum,rows};
  }
+ // Use one original statement per month. Never add overlapping windows or
+ // assume that a statement covers days outside the dates of its movements.
+ function monthView(documents,month,personal){
+  if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month))return null;
+  const begin=month+'-01',end=month+'-31';
+  const docs=documents.filter(x=>x.from<=end&&x.to>=begin&&x.rows.some(r=>r.date.startsWith(month+'-')));
+  const cmp=(a,b)=>(b.to<end?b.to:end).localeCompare(a.to<end?a.to:end)
+   ||(a.from>begin?a.from:begin).localeCompare(b.from>begin?b.from:begin)||b.at.localeCompare(a.at);
+  const doc=[...docs].sort(cmp)[0];if(!doc)return null;
+  const rows=doc.rows.filter(r=>r.date.startsWith(month+'-')).sort((a,b)=>a.date.localeCompare(b.date));
+  const stat=inspect({rows},personal);
+  const payroll=stat.rows.filter(x=>x.kind==='payroll'),card=stat.rows.filter(x=>x.kind==='card-payment');
+  const debitPurchases=stat.rows.filter(x=>x.cents<0&&x.kind==='review'&&/^COMPRA (?:COM (?:O |SEU )?CARTAO|NO DEBITO)\b/.test(fold(x.label)));
+  const purchaseSet=new Set(debitPurchases);
+  const rest=stat.rows.filter(x=>x.cents<0&&x.kind==='review'&&!purchaseSet.has(x));
+  const debits=x=>x.reduce((n,r)=>n-r.cents,0);
+  return {id:doc.id,from:rows[0].date,to:rows.at(-1).date,other:docs.length-1,
+   balanceDate:doc.balanceDate?.startsWith(month+'-')?doc.balanceDate:null,closing:doc.balanceDate?.startsWith(month+'-')?doc.closing:null,
+   ...stat,payrollCount:payroll.length,payrollMatches:payroll.filter(x=>x.match).length,cardCount:card.length,
+   cardMatches:card.filter(x=>x.match).length,debitPurchases:debits(debitPurchases),otherDebits:debits(rest)};
+ }
  const key=x=>JSON.stringify([x.from,x.to,x.closing,x.balanceDate,x.rows]);
- return {accountOfx,parseOfx,isBBPdf,parseBBPdf,inspect,key};
+ return {accountOfx,parseOfx,isBBPdf,parseBBPdf,inspect,monthView,key};
 })();
 if(typeof module!=='undefined')module.exports=pfAccountStatement;
