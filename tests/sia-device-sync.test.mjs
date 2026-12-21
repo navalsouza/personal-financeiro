@@ -15,18 +15,20 @@ const root={id:'file-0',name:'PF-SNAPSHOT-REAL-fixture.json',createdTime:'2026-1
 drive.set(root.id,{meta:root,body:{formato:marker,ficticio:false,parent:'root',nonce:'fixture',state:initial}});
 const browser=await chromium.launch({executablePath:process.env.SIA_CHROME_PATH||undefined});
 const dialogs=[];
-function device({viewport,local,base}){
+function device({viewport,local,base,offline=false,decline=false,otherAccount=false}){
  return (async()=>{
   const context=await browser.newContext({viewport,serviceWorkers:'block'});
-  await context.addInitScript(({key,account,local,base})=>{
+  await context.addInitScript(({key,account,local,base,offline})=>{
    localStorage.setItem(key+'.cloudAccount',account);
    if(local)localStorage.setItem(key,JSON.stringify(local));
    if(base)localStorage.setItem(key+'.cloudBase',JSON.stringify(base));
    const interval=window.setInterval.bind(window),later=window.setTimeout.bind(window);
-   window.testSync={poll:[],hold:false};
+   window.testSync={poll:[],hold:false,network:!offline,requests:[],tick:0};
+   Object.defineProperty(navigator,'onLine',{get:()=>testSync.network});
+   const now=Date.now.bind(Date);Date.now=()=>now()+testSync.tick;
    window.setInterval=(fn,ms,...a)=>{if(ms===60000)testSync.poll.push(fn);return interval(fn,ms,...a)};
    window.setTimeout=(fn,ms,...a)=>later(fn,ms===12000?(testSync.hold?600000:30):ms,...a);
-  },{key,account,local,base});
+  },{key,account,local,base,offline});
   const page=await context.newPage();
   page.setDefaultTimeout(12000);
   page.on('dialog',async dialog=>{dialogs.push(dialog.message());await dialog.dismiss()});
@@ -37,7 +39,10 @@ function device({viewport,local,base}){
    if(host===origin&&pathname==='/real/quick-expense-v1.js')return route.fulfill({contentType:'application/javascript',body:quick});
    if(host==='https://accounts.google.com'&&pathname==='/gsi/client')return route.fulfill({contentType:'application/javascript',body:`
     window.google={accounts:{oauth2:{
-     initTokenClient:({callback})=>({requestAccessToken:()=>queueMicrotask(()=>callback({access_token:'token-ficticio',expires_in:3600}))}),
+     initTokenClient:({callback,error_callback})=>({requestAccessToken:({prompt})=>{testSync.requests.push(prompt);queueMicrotask(()=>{
+      if(${decline}&&prompt==='none')error_callback({type:'popup_failed_to_open'});
+      else callback({access_token:'token-ficticio',expires_in:3600});
+     })}}),
      hasGrantedAllScopes:()=>true
     }}};`});
    if(host==='https://www.googleapis.com'){
@@ -45,8 +50,8 @@ function device({viewport,local,base}){
     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
     assert.equal(req.headers().authorization,'Bearer token-ficticio');
     const send=json=>route.fulfill({headers,json});
-    if(pathname==='/drive/v3/about')return send({user:{permissionId:account,emailAddress:'ficticio@example.invalid'}});
-    if(pathname==='/drive/v3/files')return send({files:[...drive.values()].map(x=>x.meta)});
+    if(pathname==='/drive/v3/about')return send({user:{permissionId:otherAccount?'diferente':account,emailAddress:'ficticio@example.invalid'}});
+    if(pathname==='/drive/v3/files'){assert.equal(otherAccount,false,'never list files before verifying the linked account');return send({files:[...drive.values()].map(x=>x.meta)});}
     if(pathname.startsWith('/drive/v3/files/')){
      const row=drive.get(pathname.split('/').at(-1));
      assert.ok(row);
@@ -122,6 +127,30 @@ try{
  await fresh.waitForFunction(k=>JSON.parse(localStorage.getItem(k))?.transactions.some(x=>x.value===87.4&&x.source==='Chat do Personal'),key);
  assert.equal((await local(fresh)).transactions.length,1);
  assert.equal(drive.get('file-3').body.state.transactions.length,0);
+ const desktop={width:1366,height:800};
+ const waking=await device({viewport:desktop,offline:true});
+ assert.deepEqual(await waking.evaluate(()=>testSync.requests),[]);
+ await waking.evaluate(()=>{testSync.network=true;window.dispatchEvent(new Event('online'));});
+ await requireName(waking,'Segunda mudança do computador');
+ await waking.waitForFunction(()=>document.querySelector('#pfGoogleHome')?.textContent==='Conectado ao Google');
+ await waking.evaluate(()=>{testSync.tick=3700000;window.dispatchEvent(new Event('focus'));});
+ await waking.waitForFunction(()=>document.querySelector('#pfGoogleHome')?.textContent==='Conectado ao Google');
+ assert.deepEqual(await waking.evaluate(()=>testSync.requests),['none','none']);
+ await settings(waking);
+ await waking.locator('#pfCloudDisconnect').click();
+ await waking.evaluate(()=>{window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('online'));});
+ assert.deepEqual(await waking.evaluate(()=>testSync.requests),['none','none']);
+ const blocked=await device({viewport:desktop,decline:true});
+ await blocked.waitForFunction(()=>document.querySelector('#pfSyncSummary')?.textContent.includes('Conexão automática não disponível'));
+ await blocked.evaluate(()=>{window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('online'));});
+ assert.deepEqual(await blocked.evaluate(()=>testSync.requests),['none']);
+ await blocked.locator('#pfGoogleHome').click();
+ await requireName(blocked,'Segunda mudança do computador');
+ assert.deepEqual(await blocked.evaluate(()=>testSync.requests),['none','select_account']);
+ const wrong=await device({viewport:desktop,otherAccount:true,local:unrelated});
+ await wrong.waitForFunction(()=>document.querySelector('#pfSyncSummary')?.textContent.includes('Conexão automática não disponível'));
+ assert.equal((await local(wrong)).profile.name,unrelated.profile.name);
+ assert.equal(drive.size,5);
  assert.deepEqual(dialogs,[],'no dialogs in normal sync or protected conflict');
 }finally{await browser.close();}
 console.log('Dois aparelhos: inicialização, envio e atualização automática, backup, rascunho e edições concorrentes sem sobrescrita.');
