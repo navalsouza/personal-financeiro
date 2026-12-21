@@ -203,3 +203,5 @@ try{
  }
 }finally{await browser.close();}
 console.log('Captura no chat: menu com três seletores, fatura PDF/CSV/OFX e contracheque, revisão sem salvar, duplicidade, voz local/online/indisponível e abandono seguro.');
+
+await import('./account-statement-browser.test.mjs');

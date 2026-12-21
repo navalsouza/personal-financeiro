@@ -81,6 +81,7 @@ function pfValidateBackup(raw){
   }
  }
  check(raw);
+ if(raw.bankStatements!==undefined)pfCheckAccountStatements(raw.bankStatements);
  if(raw.payrollRecords!==undefined&&(!Array.isArray(raw.payrollRecords)||raw.payrollRecords.some(b=>!b||typeof b.month!=='string'||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(b.month)||!Array.isArray(b.rows)||![b.gross,b.deductions,b.net].every(Number.isSafeInteger)||b.rows.some(r=>!r||typeof r.label!=='string'||![r.pay,r.ded].every(Number.isSafeInteger)))))throw Error('Histórico de BP inválido.');
  if(raw.centralSummaries!==undefined){if(!Array.isArray(raw.centralSummaries)||raw.centralSummaries.length>1200)throw Error('Histórico de resumos inválido.');const months=new Set();for(const x of raw.centralSummaries){pfValidateCentral(x);if(months.has(x.month))throw Error('Resumo mensal duplicado.');months.add(x.month)}}
  const next=migrate(raw);
@@ -329,6 +330,65 @@ function pfPeriodData(data,now,selection=''){
   oldParcels,oldInstallmentValue:total(oldParcels),oldFile:oldParcels.length?old.file:null,cardCount:cardTx.length,pay,bp,bpCount:bpArr.length,
   consignments,consignmentValue:consignments.reduce((n,x)=>n+x.ded,0),importCount:(data.importHistory||[]).length};
 }
+function pfCheckAccountStatements(list){
+ const hasDate=x=>typeof x==='string'&&/^20\d{2}-\d{2}-\d{2}$/.test(x)&&isoFromDMY(x)===x;
+ const types=['card-payment','payroll','investment','fee','review'];
+ if(!Array.isArray(list)||list.length>40||new Set(list.map(s=>s?.id)).size!==list.length||list.some(s=>!s||
+ !/^[a-f0-9-]{36}$/.test(s.id||'')||!['Extrato OFX','Extrato PDF Banco do Brasil'].includes(s.format)||
+ !hasDate(s.from)||!hasDate(s.to)||s.from>s.to||!Number.isFinite(Date.parse(s.at))||typeof s.checked!=='boolean'||
+ (s.closing===null?s.balanceDate!==null:!Number.isSafeInteger(s.closing)||!hasDate(s.balanceDate))||
+ !Array.isArray(s.rows)||!s.rows.length||s.rows.length>2000||s.rows.some(r=>!r||!hasDate(r.date)||r.date<s.from||r.date>s.to||
+ typeof r.label!=='string'||r.label.length>110||!Number.isSafeInteger(r.cents)||!r.cents||Math.abs(r.cents)>1e12||!types.includes(r.kind))))
+  throw Error('Histórico de extratos da conta inválido.');
+}
+function pfAccountHistory(){return [...(state.bankStatements||[])].sort((a,b)=>b.to.localeCompare(a.to)||b.at.localeCompare(a.at))}
+const pfAccountDates=x=>pfDisplayDate(x.from)+' a '+pfDisplayDate(x.to);
+function pfAccountSummary(data){
+ const x=pfAccountStatement.inspect(data,state);
+ return '<div class="pf-account-kpis">'+[
+  ['Entradas na conta',x.inflow],['Saídas da conta',x.outflow],
+  ['Saldo informado no extrato',data.closing],['Pagamentos de cartão',x.cardPayments],
+  ['Créditos de salário identificados',x.payroll],['Aplicações/resgates (líquido)',x.investmentNet]
+ ].map(([label,n])=>'<div><small>'+label+'</small><strong>'+(n==null?'Não informado':money(n/100))+'</strong></div>').join('')+
+ '</div><p class="muted">'+(data.balanceDate?'Saldo do banco em '+pfDisplayDate(data.balanceDate)+'. Não é saldo disponível agora. ':'')+
+ (data.checked?'Entradas e saídas conferidas com os saldos do PDF. ':'')+
+ x.matches+' possível(is) correspondência(s) por data e valor; '+x.reviews+' movimento(s) sem classificação segura. Esses valores não são somados ao orçamento.</p>';
+}
+function pfAccountRows(data){
+ const label={'card-payment':'Pagamento de cartão',payroll:'Crédito de salário',investment:'Aplicação ou resgate',fee:'Tarifa ou encargo',review:'Conferir'};
+ const {rows}=pfAccountStatement.inspect(data,state);
+ return '<div class="pf-table-wrap import-preview"><table><thead><tr><th>Data</th><th>Histórico</th><th>Tipo</th><th>Valor na conta</th></tr></thead><tbody>'+
+ rows.map(r=>'<tr><td>'+pfDisplayDate(r.date)+'</td><td>'+pfBpEscape(r.label)+'</td><td>'+label[r.kind]+(r.match?' · Possível correspondência':'')+'</td><td>'+(r.cents>0?'+':'')+money(r.cents/100)+'</td></tr>').join('')+'</tbody></table></div>';
+}
+function pfAccountCard(short=false){
+ const docs=pfAccountHistory(),latest=docs[0];
+ if(!latest)return short?'':'<section class="card span-12"><h3>Extratos da conta</h3><p class="muted">Importe o OFX da conta-corrente ou um PDF compatível do BB. O extrato não cria novas despesas ou parcelas.</p><button class="ghost" data-action="pf-choose-source-file">Adicionar extrato</button></section>';
+ const list=short?'':('<details><summary>Histórico de extratos</summary>'+docs.map(x=>'<div class="pf-doc-row"><div><strong>'+pfAccountDates(x)+'</strong><small>'+x.format+'</small></div><button class="ghost" data-action="pf-extrato:'+x.id+'">Abrir extrato</button></div>').join('')+'</details>');
+ return '<section class="card span-12"><div class="row between"><div><h3>Extrato da conta</h3><p class="muted">Último período disponível: '+pfAccountDates(latest)+'. Outros extratos não foram somados a este.</p></div><button class="ghost" data-action="pf-extrato:'+latest.id+'">Abrir extrato</button></div>'+pfAccountSummary(latest)+list+'</section>';
+}
+function pfReviewAccountStatement(data){
+ const before=JSON.stringify(state);
+ const saved=pfAccountHistory();
+ const existing=saved.find(x=>pfAccountStatement.key(x)===pfAccountStatement.key(data));
+ if(existing){
+  openModal('<h3>Extrato já registrado</h3><p>O mesmo período e os mesmos movimentos já estão salvos. Nada foi gravado de novo.</p><button class="ghost" id="pfStatementClose">Fechar</button>');
+  $('#pfStatementClose').onclick=closeModal;return;
+ }
+ const draft={...data,id:crypto.randomUUID(),at:new Date().toISOString()};
+ pfCheckAccountStatements([...saved,draft]);
+ const overlapping=saved.some(x=>data.from<=x.to&&x.from<=data.to);
+ openModal('<div class="row between"><h3>Revisar extrato da conta</h3><button class="ghost" id="pfStatementClose">Fechar</button></div><p>'+pfAccountDates(data)+' · '+data.format+'</p>'+
+ '<p class="muted">Você vai guardar um retrato da conta, sem registrar outra renda, gasto ou dívida. O arquivo original e os números da agência e conta não serão guardados.</p>'+
+ (overlapping?'<p class="muted">As datas coincidem com outro extrato. Eles ficarão separados e os valores não serão somados.</p>':'')+
+ pfAccountSummary(data)+pfAccountRows(data)+'<button class="primary" id="pfStatementSave">Guardar extrato</button>');
+ $('#pfStatementClose').onclick=closeModal;
+ $('#pfStatementSave').onclick=()=>{try{
+  if(JSON.stringify(state)!==before)throw Error('Os dados mudaram durante a revisão. Abra novamente o arquivo.');
+  const next={...state,bankStatements:[...(state.bankStatements||[]),draft]};
+  pfWriteLocal(next);state=next;closeModal();page='importer';render();pfCloud.changed();
+  toast('Extrato guardado, sem alterar seus lançamentos.');
+ }catch(e){alert('Extrato não guardado: '+e.message)}};
+}
 function pfPeriod(){return pfPeriodData(state,monthKey(),pfSelectedPeriod)}
 function pfPeriodSelect(m){
  return '<label class="pf-period-label">Mês consultado<select id="pfPeriod" aria-label="Mês consultado">'+m.months.map(v=>'<option value="'+v+'" '+(m.month===v?'selected':'')+'>'+pfDisplayMonth(v)+'</option>').join('')+'</select></label>';
@@ -360,6 +420,7 @@ function home(){
  '</div><p class="pf-actual-note">Esses valores mostram o que foi registrado, não o saldo da sua conta. O cartão usa a competência da fatura quando identificada; nos demais casos, é usada a data registrada.</p></section>'+
  '<section class="card span-6"><div class="row between"><h3>Maiores categorias</h3><button class="ghost" data-page="importer">Ver gastos</button></div>'+pfCategoryPanel(m)+'</section>'+
  '<section class="card span-6"><h3>Documentos e lançamentos</h3>'+pfDocumentLinks(m)+'<button class="ghost" data-action="pf-choose-source-file">Adicionar documento</button></section>'+
+ pfAccountCard(true)+
  pfCentralCard()+
  '<section class="card span-12"><details><summary>Planejamento, score e reserva</summary><div class="pf-doc-row"><div><strong>Score de planejamento: '+score()+'/100</strong><small>Usa seu cadastro e pode não refletir todos os dados reais.</small></div><button class="ghost" data-page="personal">Ver plano</button></div><div class="pf-doc-row"><div><strong>Renda mensal planejada: '+money(planningIncome())+'</strong><small>Não é dinheiro disponível.</small></div><button class="ghost" data-page="budget">Ver orçamento</button></div></details></section></div>';
 }
@@ -410,8 +471,9 @@ function importer(){
  const m=pfPeriod(),tx=m.rows,cats=m.sections.map(([k,n])=>[k,n/100]);
  const last=hist[0];
  return `<div class="grid">
- <div class="card span-8"><h3>Importar documento bancário</h3><p class="muted">Aceita CSV, OFX, PDF Banco do Brasil/Ourocard, Bilhete de Pagamento da Marinha (PAPEM) e imagens JPEG/PNG. Leitura no navegador; internet necessária para carregar as bibliotecas. Confira os lançamentos antes de gravar.</p><label class="file-drop"><strong>Escolher arquivo</strong><span>PDF, JPEG, PNG, CSV ou OFX</span><input id="bankImportFile" type="file" accept="application/pdf,.pdf,text/csv,.csv,application/x-ofx,.ofx,image/jpeg,image/png,.jpg,.jpeg,.png" hidden></label><div id="importStatus" class="muted" style="margin-top:12px"></div></div>
+ <div class="card span-8"><h3>Importar documento bancário</h3><p class="muted">Aceita fatura Ourocard, contracheque PAPEM, extrato de conta em OFX ou PDF compatível do BB, CSV e imagens de comprovantes. Leitura no navegador; internet necessária para carregar as bibliotecas. Confira os lançamentos antes de gravar.</p><label class="file-drop"><strong>Escolher arquivo</strong><span>PDF, JPEG, PNG, CSV ou OFX</span><input id="bankImportFile" type="file" accept="application/pdf,.pdf,text/csv,.csv,application/x-ofx,.ofx,image/jpeg,image/png,.jpg,.jpeg,.png" hidden></label><div id="importStatus" class="muted" style="margin-top:12px"></div></div>
  ${card('Gastos registrados',`<div class="kpi">${pfVal(m.spent,m.spend.length>0)}</div>${pfPeriodSelect(m)}<p class="muted">Créditos e estornos registrados: ${pfVal(m.credits,m.credits>0)}.</p>`,4)}
+ ${pfAccountCard()}
  <div class="card span-12"><div class="row between"><div><h3>Resumo por categoria — ${pfDisplayMonth(m.month)}</h3><p class="muted">Pagamentos da fatura não entram como nova despesa.</p></div>${last?`<button class="ghost danger" data-action="undo-last-import">Desfazer última importação</button>`:''}</div>${cats.length?`<div class="cat-summary">${cats.map(([c,v])=>`<div class="cat-chip"><span>${pfBpEscape(c)}</span><strong>${money(v)}</strong></div>`).join('')}</div>`:'<p class="muted">Sem gastos importados neste mês.</p>'}</div>
  <div class="card span-12"><div class="row between"><div><h3>Últimas importações</h3><p class="muted">Use “Ver fatura” para analisar exatamente o que veio de um arquivo.</p></div></div>${hist.length?`<table><tr><th>Data</th><th>Arquivo</th><th>Tipo</th><th>Lançamentos</th><th>Ignorados</th><th></th></tr>${hist.slice(0,12).map(x=>`<tr><td>${pfDisplayDate((x.at||'').slice(0,10))}</td><td>${pfBpEscape(x.file||'')}</td><td>${pfBpEscape(x.format||'')}</td><td>${x.imported||0}</td><td>${x.duplicates||0}</td><td><button class="ghost" data-view-file="${encodeURIComponent(x.file||'')}">Ver fatura</button></td></tr>`).join('')}</table>`:'<p class="muted">Nenhum documento importado ainda.</p>'}</div>
  <div class="card span-12"><div class="row between"><div><h3>Movimentações registradas</h3><p class="muted">Clique em Editar para corrigir categoria. O Personal aprende a correção para próximas importações.</p></div><div class="row"><select id="txCatFilter"><option value="">Todas as categorias</option>${TX_CATEGORIES.map(c=>`<option>${c}</option>`).join('')}</select><select id="txKindFilter"><option value="">Todos os tipos</option>${['purchase','installment','fee','payment','credit'].map(k=>`<option value="${k}">${txKindLabel(k)}</option>`).join('')}</select></div></div><div class="pf-table-wrap" id="txTableWrap">${renderTxTable(tx)}</div></div>
@@ -688,7 +750,13 @@ function pfBankPdfKind(lines){
  if(card||/\b(?:FATURA|EXTRATO)\b/.test(pfBpText(lines.slice(0,12).join(' '))))return 'statement';
  return '';
 }
-async function parseBankFile(file,kind,preparedLines){kind=kind||await pfSmartKind(file);if(kind==='ofx')return{format:'OFX',transactions:parseOFX(await file.text()),meta:{}};if(kind==='csv-semicolon'||kind==='csv-comma'){const txt=await file.text(),sep=kind==='csv-semicolon'?';':',';return{format:'CSV',transactions:parseDelimited(txt,sep),meta:{}}}if(kind==='pdf'||kind==='image'){const lines=preparedLines??(kind==='image'?await extractImage(file):await extractPdfLines(file));if(pfIsBP(lines))return {format:'BP Marinha',payroll:pfParseBP(lines)};const quality=lines.join(' ').replace(/[^A-Za-zÀ-ÿ0-9]/g,'').length/(Math.max(1,lines.join(' ').length));if(quality<.25)throw new Error('O PDF possui uma camada de texto pouco legível para importação automática. Tente exportar a mesma movimentação em CSV/OFX, ou use outro modelo de PDF do banco.');const r=kind==='pdf'&&pfBankPdfKind(lines)==='ourocard'?parseBBPdf(lines):{transactions:[]};if(!r.transactions.length)return{format:'Documento para conferência',transactions:[],documentLines:lines};return{format:'PDF Banco do Brasil/Ourocard',...r}}throw new Error('Formato não suportado.')}
+async function parseBankFile(file,kind,preparedLines){kind=kind||await pfSmartKind(file);if(kind==='ofx'){
+ if(file.size>10*1024*1024)throw Error('OFX maior que 10 MB.');
+ const b=await file.arrayBuffer();
+ let raw;try{raw=new TextDecoder('utf-8',{fatal:true}).decode(b)}catch{raw=new TextDecoder('windows-1252').decode(b)}
+ if(typeof pfAccountStatement!=='undefined'&&pfAccountStatement.accountOfx(raw))return{statement:pfAccountStatement.parseOfx(raw)};
+ return{format:'OFX',transactions:parseOFX(raw),meta:{}};
+ }if(kind==='csv-semicolon'||kind==='csv-comma'){const txt=await file.text(),sep=kind==='csv-semicolon'?';':',';return{format:'CSV',transactions:parseDelimited(txt,sep),meta:{}}}if(kind==='pdf'||kind==='image'){const lines=preparedLines??(kind==='image'?await extractImage(file):await extractPdfLines(file));if(pfIsBP(lines))return {format:'BP Marinha',payroll:pfParseBP(lines)};if(kind==='pdf'&&typeof pfAccountStatement!=='undefined'&&pfAccountStatement.isBBPdf(lines))return {statement:pfAccountStatement.parseBBPdf(lines)};const quality=lines.join(' ').replace(/[^A-Za-zÀ-ÿ0-9]/g,'').length/(Math.max(1,lines.join(' ').length));if(quality<.25)throw new Error('O PDF possui uma camada de texto pouco legível para importação automática. Tente exportar a mesma movimentação em CSV/OFX, ou use outro modelo de PDF do banco.');const r=kind==='pdf'&&pfBankPdfKind(lines)==='ourocard'?parseBBPdf(lines):{transactions:[]};if(!r.transactions.length)return{format:'Documento para conferência',transactions:[],documentLines:lines};return{format:'PDF Banco do Brasil/Ourocard',...r}}throw new Error('Formato não suportado.')}
 // Compare matching occurrences, not just the presence of a signature.
 function pfImportPlan(incoming,existing){
  const exact=new Map(),other=new Map(),quick=new Map(),legacyCard=new Set();
@@ -755,7 +823,7 @@ function pfReviewDocument(lines,file){
  const text=lines.join('\n');
  openModal('<div class="row between"><h3>Conferir documento</h3><button class="ghost" data-action="close">Fechar</button></div><p>'+pfBpEscape(file.name)+'</p><p class="muted">Texto reconhecido. Confira no original. Nenhum lançamento foi criado; não é possível determinar automaticamente se este documento representa despesa, receita ou transferência.</p><div class="import-preview" style="white-space:pre-wrap;overflow:auto">'+pfBpEscape(text)+'</div><p class="muted">Use os registros manuais do aplicativo após conferir o documento.</p>');
 }
-async function handleBankImport(file,kind){const st=$('#importStatus');try{if(st)st.textContent='Lendo e analisando o arquivo...';const parsed=await parseBankFile(file,kind);if(parsed.payroll){if(st)st.textContent='BP reconhecido. Revise as rubricas.';return pfReviewBP(parsed.payroll)}if(parsed.documentLines){if(st)st.textContent='Documento reconhecido. Confira o texto.';return pfReviewDocument(parsed.documentLines,file)}if(parsed.transactions.length>2000)throw Error('Mais de 2.000 lançamentos. Divida o arquivo para revisar todos os registros.');if(!parsed.transactions.length)throw new Error('Nenhum lançamento foi reconhecido. Para este documento, tente CSV/OFX ou outro PDF do banco.');if(st)st.textContent='Arquivo lido. Revise antes de confirmar.';reviewImport(parsed,file)}catch(e){if(st)st.textContent='';alert(`Não foi possível importar.\n\n${e.message}`)}}
+async function handleBankImport(file,kind){const st=$('#importStatus');try{if(st)st.textContent='Lendo e analisando o arquivo...';const parsed=await parseBankFile(file,kind);if(parsed.statement)return pfReviewAccountStatement(parsed.statement);if(parsed.payroll){if(st)st.textContent='BP reconhecido. Revise as rubricas.';return pfReviewBP(parsed.payroll)}if(parsed.documentLines){if(st)st.textContent='Documento reconhecido. Confira o texto.';return pfReviewDocument(parsed.documentLines,file)}if(parsed.transactions.length>2000)throw Error('Mais de 2.000 lançamentos. Divida o arquivo para revisar todos os registros.');if(!parsed.transactions.length)throw new Error('Nenhum lançamento foi reconhecido. Para este documento, tente CSV/OFX ou outro PDF do banco.');if(st)st.textContent='Arquivo lido. Revise antes de confirmar.';reviewImport(parsed,file)}catch(e){if(st)st.textContent='';alert(`Não foi possível importar.\n\n${e.message}`)}}
 
 function reports(){return `<div class="grid">${card('Score',`<div class="kpi">${score()}/100</div>`,3)}${card('Taxa de sobra projetada',`<div class="kpi">${pct(cashflow()/(planningIncome()||1)*100)}</div>`,3)}${card('Reserva',`<div class="kpi">${monthsReserve().toFixed(1)} meses</div>`,3)}${card('Patrimônio',`<div class="kpi">${money(netWorth())}</div>`,3)}${card('Recebido no mês',`<div class="kpi">${money(receivedIncome())}</div><p class="muted">Entradas efetivamente registradas.</p>`,4)}${card('Renda de planejamento',`<div class="kpi">${money(planningIncome())}</div><p class="muted">Valor conservador usado nas decisões.</p>`,4)}${card('Fontes ativas',`<div class="kpi">${activeSources().length}</div><p class="muted">Fixas, variáveis, negócio e outras.</p>`,4)}${card('Gastos importados',`<div class="kpi">${money(actualSpending())}</div><p class="muted">Movimentações confirmadas neste mês.</p>`,4)}${state.businessData?.lastSync?card('Faturamento da Barraca',`<div class="kpi">${money(state.businessData.barracaRevenue)}</div><p class="muted">Receita bruta do negócio no mês.</p>`,4):''}${state.businessData?.lastSync?card('Barraca após estoque',`<div class="kpi">${money(state.businessData.adjustedProfit)}</div><p class="muted">${money(state.businessData.barracaProfit)} − ${money(state.settings.businessDiscountMode==='consumo'?state.businessData.stockConsumption:state.businessData.stockPurchases)} de estoque (${state.settings.businessDiscountMode==='consumo'?'consumo':'compras'}).</p>`,4):''}${state.businessData?.lastSync?card('Compras do estoque',`<div class="kpi">${money(state.businessData.stockPurchases)}</div><p class="muted">Saída de caixa do negócio no mês.</p>`,4):''}<div class="card span-12"><h3>Resumo executivo</h3><p>${recommendation().text}</p><p class="muted">Use Exportar dados para manter um backup JSON do seu histórico local.</p></div></div>`}
 function recommendation(){if(cashflow()<0)return{title:'Sair do déficit',text:`Seu orçamento está negativo em ${money(Math.abs(cashflow()))}. Priorize reduzir despesas ajustáveis e evitar novas parcelas.`};if(state.debts.some(x=>['Rotativo','Cheque especial'].includes(x.type)))return{title:'Eliminar dívida crítica',text:'Há dívida de custo alto. Preserve uma reserva mínima e direcione a maior parte da sobra para essa dívida.'};if(monthsReserve()<(state.settings.emergencyMonths||6))return{title:'Fortalecer a reserva',text:`Sua reserva cobre ${monthsReserve().toFixed(1)} meses. A meta atual é ${state.settings.emergencyMonths||6} meses.`};if(sum(state.investments,'monthly')===0)return{title:'Começar aportes',text:'Sua base financeira permite considerar um aporte recorrente alinhado aos seus objetivos.'};return{title:'Acelerar patrimônio',text:'Sua estrutura principal está saudável. Direcione a sobra entre investimentos e metas prioritárias.'}}
@@ -816,6 +884,11 @@ async function syncBarraca(){
  }catch(e){alert(`Não foi possível sincronizar a Barraca.\n\n${e.message}\n\nVerifique se a URL do Web App está publicada para acesso e se retorna JSON.`)}
 }
 function action(a){
+ if(a.startsWith('pf-extrato:')){
+  const doc=pfAccountHistory().find(x=>x.id===a.slice(11));if(!doc)return;
+  openModal('<div class="row between"><h3>Extrato da conta</h3><button class="ghost" id="pfStatementClose">Fechar</button></div><p>'+pfAccountDates(doc)+' · '+doc.format+'</p>'+pfAccountSummary(doc)+pfAccountRows(doc));
+  $('#pfStatementClose').onclick=closeModal;return;
+ }
  if(a==='pf-choose-source-file'){$('#pfSmartFile').click();return;}
  if(a==='pf-follow-start')return pfStartFollow();
  if(a==='pf-follow-stop')return pfStopFollow();
@@ -1461,6 +1534,7 @@ if(typeof pfQuickExpense!=='undefined')pfQuickExpense.mount({
   if(kind==='pdf'||kind==='image'){
    const lines=await (kind==='pdf'?extractPdfLines(file):extractImage(file));
    if(pfIsBP(lines))return {bank:await parseBankFile(file,kind,lines)};
+   if(kind==='pdf'&&typeof pfAccountStatement!=='undefined'&&pfAccountStatement.isBBPdf(lines))return {bank:await parseBankFile(file,kind,lines)};
    const doc=pfBankPdfKind(lines);
    if(doc==='ourocard'&&kind==='pdf'){
     let bank;
@@ -1475,10 +1549,11 @@ if(typeof pfQuickExpense!=='undefined')pfQuickExpense.mount({
   throw Error('Anexe um PDF, CSV, OFX, JPEG ou PNG.');
  },
  reviewFile(parsed,file){
-  if(!parsed.payroll&&!parsed.transactions?.length&&!parsed.documentLines)throw Error('Nenhuma movimentação reconhecida.');
+  if(!parsed.statement&&!parsed.payroll&&!parsed.transactions?.length&&!parsed.documentLines)throw Error('Nenhuma movimentação reconhecida.');
   if(parsed.transactions?.length>2000)throw Error('Arquivo com mais de 2.000 lançamentos.');
   $('#pfQuickDialog').close();
-  if(parsed.payroll)pfReviewBP(parsed.payroll);
+  if(parsed.statement)pfReviewAccountStatement(parsed.statement);
+  else if(parsed.payroll)pfReviewBP(parsed.payroll);
   else if(parsed.documentLines)pfReviewDocument(parsed.documentLines,file);
   else reviewImport(parsed,file);
   requestAnimationFrame(()=>{if(!$('#modalBackdrop').classList.contains('hidden'))$('#modal').querySelector('button')?.focus();});

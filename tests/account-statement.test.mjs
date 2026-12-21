@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+const S=require('../real/account-statement-v1.js');
+export const syntheticOfx='OFXHEADER:100\nDATA:OFXSGML\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>BRL<BANKACCTFROM><BANKID>001<ACCTID>00000000<ACCTTYPE>CHECKING</BANKACCTFROM><BANKTRANLIST>'+
+ '<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20260203000000[-3:BRT]<TRNAMT>1000.00<FITID>unique1<NAME>Recebimento de Proventos</STMTTRN>'+
+ '<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260204000000<TRNAMT>-300.00<FITID>unique2<NAME>Pagto cartão crédito</STMTTRN>'+
+ '<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260205000000<TRNAMT>-150.00<FITID>unique3<NAME>BB Rende Fácil</STMTTRN>'+
+ '<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260205000000<TRNAMT>-34.50<FITID>unique4<NAME>Pix enviado</STMTTRN>'+
+ '<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260207000000<TRNAMT>-10.00<FITID>unique5<NAME>Tarifa teste</STMTTRN>'+
+ '</BANKTRANLIST><LEDGERBAL><BALAMT>605.50<DTASOF>20260207000000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>';
+export const syntheticPdfLines=['SISBB - Sistema de Informações Banco do Brasil','Agência: 0000-0 Conta: 00000-0 Cliente: FICTÍCIO',
+ 'Data Movim. Dep. Origem Histórico Documento Valor Saldo','02/02/2026 Saldo Anterior 100,00 C 100,00 C',
+ 'Recebimento de Proventos','03/02/2026 Depósito Fictício 111.111 1.000,00 C',
+ '04/02/2026 Pagto cartão crédito 111.111 300,00 D',
+ '05/02/2026 BB Rende Fácil 111.111 150,00 D',
+ 'Pix - Enviado','05/02/2026 Teste 111.111 34,50 D',
+ '07/02/2026 Tarifa Teste 111.111 10,00 D 605,50 C','S A L D O 605,50 C'];
+const a=S.parseOfx(syntheticOfx),b=S.parseBBPdf(syntheticPdfLines);
+assert.equal(S.isBBPdf(syntheticPdfLines),true);
+assert.equal(S.accountOfx(syntheticOfx),true);assert.equal(S.accountOfx('<OFX><CCSTMTRS>'),false);
+assert.equal(a.rows.length,5);assert.equal(b.rows.length,5);assert.equal(a.closing,60550);assert.equal(b.closing,60550);
+assert.equal(b.checked,true);assert.equal(a.checked,false);
+assert.deepEqual(a.rows.map(r=>r.kind),['payroll','card-payment','investment','review','fee']);
+assert.deepEqual(b.rows.map(r=>r.kind),a.rows.map(r=>r.kind));
+assert.equal(S.inspect(b,{incomeEntries:[{value:1000,date:'2026-02-03'}],transactions:[
+ {kind:'payment',source:'Banco do Brasil / Ourocard',value:300,date:'2026-02-04'}
+]}).matches,2);
+assert.equal(S.inspect(a,{}).outflow,49450);
+assert.equal(S.key(a),S.key(S.parseOfx(syntheticOfx)));
+assert.throws(()=>S.parseBBPdf(syntheticPdfLines.map(x=>x.replace('34,50 D','34,52 D'))),/saldo/);
+assert.throws(()=>S.parseBBPdf(syntheticPdfLines.slice(0,9)),/saldo final/);
+assert.throws(()=>S.parseOfx(syntheticOfx.replace('CHECKING','CREDITLINE')),/conta-corrente/);
+assert.throws(()=>S.parseOfx(syntheticOfx.replace('<STMTRS>','<STMTRS><CCSTMTRS>')),/combina/);
+assert.throws(()=>S.parseOfx(syntheticOfx.replace('unique5','unique4')),/identificador/);
+assert.throws(()=>S.parseOfx(syntheticOfx.replace('20260207000000<TRNAMT>','20260231000000<TRNAMT>')),/completas/);
+console.log('Extrato: OFX bancário, PDF BB conferido em centavos, entradas, aplicações e possíveis correspondências separados.');
