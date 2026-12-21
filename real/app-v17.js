@@ -364,23 +364,22 @@ function pfAccountRows(data){
 function pfAccountCompare(m,view){
  if(typeof pfAccountStatement==='undefined')return '';
  const x=pfAccountStatement.monthView(state.bankStatements||[],m.month,state);
- if(!x)return view==='home'?pfAccountCard(true):'';
+ if(!x)return '';
  const item=(label,v)=>'<div><small>'+label+'</small><strong>'+v+'</strong></div>';
  const amount=c=>money(c/100);
  const amountWithCount=(value,count)=>count?amount(value):'Não identificado';
  const count=(total,found)=>total?found+' de '+total:'Sem registros';
  const entries={
-  home:['Extrato da conta',item('Entrou no recorte',amount(x.inflow))+item('Saiu no recorte',amount(x.outflow))+item(x.balanceDate?'Saldo informado em '+pfDisplayDate(x.balanceDate):'Saldo informado no mês',x.closing==null?'Não informado':amount(x.closing)),'Fluxo da conta, não saldo disponível agora. Pagamentos e transferências não são novos gastos.'],
   income:['Recebimentos no extrato',item('Créditos identificados como salário',amountWithCount(x.payroll,x.payrollCount))+item('Possíveis correspondências com entradas registradas',count(x.payrollCount,x.payrollMatches)),'Compara a data e o valor com as entradas registradas. Outros créditos, como Pix e resgates, não viram renda automaticamente.'],
   budget:['Saídas da conta no período',item('Total que saiu da conta',amount(x.outflow))+item('Compras identificadas na conta',amount(x.debitPurchases))+item('Tarifas e encargos identificados',amount(x.fees))+item('Outras saídas a conferir',amount(x.otherDebits)),'A saída de caixa inclui pagamentos de cartão e aplicações. Não some o total acima aos gastos registrados. Compras na conta podem já ter sido lançadas por nota ou chat.'],
   debts:['Pagamentos de cartão no extrato',item('Pagamentos identificados',amountWithCount(x.cardPayments,x.cardCount))+item('Possíveis correspondências na fatura',count(x.cardCount,x.cardMatches)),'Compara data e valor com os pagamentos registrados na fatura Ourocard. Não confirma saldo devedor, quitação nem próximas parcelas.']
  }[view];
  return '<section class="card span-12 pf-bank-compare" id="pfBankCompare-'+view+'"><div class="row between"><div><h3>'+entries[0]+'</h3><p class="muted">Movimentos de '+pfAccountDates(x)+' · um extrato, não necessariamente o mês completo.'+(x.other?' Outros extratos do mês não foram somados.':'')+'</p></div><button class="ghost" data-action="pf-extrato:'+x.id+'">Abrir extrato</button></div><div class="pf-account-kpis">'+entries[1]+'</div><p class="muted">'+entries[2]+'</p></section>';
 }
-function pfAccountCard(short=false){
+function pfAccountCard(){
  const docs=pfAccountHistory(),latest=docs[0];
- if(!latest)return short?'':'<section class="card span-12"><h3>Extratos da conta</h3><p class="muted">Importe o OFX da conta-corrente ou um PDF compatível do BB. O extrato não cria novas despesas ou parcelas.</p><button class="ghost" data-action="pf-choose-source-file">Adicionar extrato</button></section>';
- const list=short?'':('<details><summary>Histórico de extratos</summary>'+docs.map(x=>'<div class="pf-doc-row"><div><strong>'+pfAccountDates(x)+'</strong><small>'+x.format+'</small></div><button class="ghost" data-action="pf-extrato:'+x.id+'">Abrir extrato</button></div>').join('')+'</details>');
+ if(!latest)return '<section class="card span-12"><h3>Extratos da conta</h3><p class="muted">Importe o OFX da conta-corrente ou um PDF compatível do BB. O extrato não cria novas despesas ou parcelas.</p><button class="ghost" data-action="pf-choose-source-file">Adicionar extrato</button></section>';
+ const list=('<details><summary>Histórico de extratos</summary>'+docs.map(x=>'<div class="pf-doc-row"><div><strong>'+pfAccountDates(x)+'</strong><small>'+x.format+'</small></div><button class="ghost" data-action="pf-extrato:'+x.id+'">Abrir extrato</button></div>').join('')+'</details>');
  return '<section class="card span-12"><div class="row between"><div><h3>Extrato da conta</h3><p class="muted">Último período disponível: '+pfAccountDates(latest)+'. Outros extratos não foram somados a este.</p></div><button class="ghost" data-action="pf-extrato:'+latest.id+'">Abrir extrato</button></div>'+pfAccountSummary(latest)+list+'</section>';
 }
 function pfReviewAccountStatement(data){
@@ -402,7 +401,7 @@ function pfReviewAccountStatement(data){
  $('#pfStatementSave').onclick=()=>{try{
   if(JSON.stringify(state)!==before)throw Error('Os dados mudaram durante a revisão. Abra novamente o arquivo.');
   const next={...state,bankStatements:[...(state.bankStatements||[]),draft]};
-  pfWriteLocal(next);state=next;closeModal();page='importer';render();pfCloud.changed();
+  pfWriteLocal(next);state=next;closeModal();pfSelectedPeriod=draft.rows.reduce((last,r)=>r.date>last?r.date:last,'').slice(0,7);page='home';render();$('#pfBankCompare-home h3')?.focus();pfCloud.changed();
   toast('Extrato guardado, sem alterar seus lançamentos.');
  }catch(e){alert('Extrato não guardado: '+e.message)}};
 }
@@ -415,9 +414,25 @@ function pfCategoryPanel(m){
  if(!m.sections.length)return '<p class="muted">Nenhum gasto registrado neste mês. Isso não significa que não houve gastos.</p>';
  return '<ul class="pf-cat-list">'+m.sections.slice(0,5).map(([name,n])=>'<li><div class="row between"><span>'+pfBpEscape(name)+'</span><strong>'+pfVal(n)+'</strong></div><div class="progress"><span style="width:'+Math.min(100,n/m.spent*100)+'%"></span></div></li>').join('')+'</ul>';
 }
-function pfDocumentLinks(m){
+function pfHomeBank(m){
+ const latest=pfAccountHistory()[0];
+ const month=typeof pfAccountStatement==='undefined'?null:pfAccountStatement.monthView(state.bankStatements||[],m.month,state);
+ const id=month?.id||latest?.id;
+ const action=id?'pf-extrato:'+id:'pf-choose-source-file';
+ const label=month?'Abrir extrato':latest?'Abrir último extrato':'Adicionar extrato';
+ const status=month?'Movimentos de '+pfAccountDates(month)+'.':latest?'Nenhum extrato com movimentos neste mês. Último guardado: '+pfAccountDates(latest)+'.':'Nenhum extrato guardado neste aparelho.';
+ return {month,action,label,status};
+}
+function pfHomeBankPanel(bank){
+ const {month,action,label,status}=bank;
+ const kpi=(label,v)=>'<div><small>'+label+'</small><strong>'+v+'</strong></div>';
+ return '<section class="pf-home-bank" id="pfBankCompare-home" aria-labelledby="pfHomeBankTitle"><div class="row between"><div><h3 id="pfHomeBankTitle" tabindex="-1">Extrato da conta-corrente</h3><p>'+status+'</p></div><button class="ghost" data-action="'+action+'">'+label+'</button></div>'+
+ (month?'<div class="pf-home-bank-kpis">'+kpi('Entrou na conta',pfVal(month.inflow))+kpi('Saiu da conta',pfVal(month.outflow))+kpi(month.balanceDate?'Saldo do extrato em '+pfDisplayDate(month.balanceDate):'Saldo do extrato',month.closing==null?'Não informado':pfVal(month.closing))+
+ '</div><p class="pf-home-bank-note">Não é saldo em tempo real. As saídas da conta não são somadas aos gastos registrados.'+(month.other?' Outros extratos do mês não foram somados.':'')+'</p>':'')+'</section>';
+}
+function pfDocumentLinks(m,bank){
  const bp=m.bp?'<strong>BP da Marinha · '+pfDisplayMonth(m.bp.month)+'</strong><small>'+(m.pay?'Líquido registrado em '+pfDisplayDate(m.pay.date)+'.':'Documento arquivado; o recebimento é conferido em Rendas.')+'</small>':'<strong>Contracheque</strong><small>Nenhum documento no histórico.</small>';
- return '<div class="pf-doc-row"><div>'+bp+'</div><button class="ghost" data-page="income">Ver rendas</button></div><div class="pf-doc-row"><div><strong>Fatura do cartão</strong><small>'+(m.cardCount?'Lançamentos Ourocard no histórico. Veja compras, parcelas e pagamentos.':m.importCount?'Há arquivos importados. Veja o histórico de movimentações.':'Nenhuma fatura Ourocard no histórico deste aparelho.')+'</small></div><button class="ghost" data-page="importer">Ver movimentações</button></div>';
+ return '<div class="pf-doc-row"><div>'+bp+'</div><button class="ghost" data-page="income">Ver rendas</button></div><div class="pf-doc-row"><div><strong>Fatura do cartão</strong><small>'+(m.cardCount?'Lançamentos Ourocard no histórico. Veja compras, parcelas e pagamentos.':m.importCount?'Há arquivos importados. Veja o histórico de movimentações.':'Nenhuma fatura Ourocard no histórico deste aparelho.')+'</small></div><button class="ghost" data-page="importer">Ver movimentações</button></div><div class="pf-doc-row"><div><strong>Extrato da conta-corrente</strong><small>'+bank.status+'</small></div><button class="ghost" data-action="'+bank.action+'">'+bank.label+'</button></div>';
 }
 function pfParcelPanel(m){
  const part=[...m.installments].sort((a,b)=>Number(b.value)-Number(a.value));
@@ -429,15 +444,14 @@ function pfParcelPanel(m){
  '<button class="ghost" data-page="importer">Ver movimentações</button></section>';
 }
 function home(){
- const m=pfPeriod();
- return '<div class="grid pf-actual" id="pfMonthOverview"><section class="card span-12 pf-month-head"><div class="row between"><div><small>VISÃO DO MÊS</small><h2>O que você registrou</h2><p>Entradas e gastos a partir dos seus lançamentos e documentos.</p></div>'+pfPeriodSelect(m)+'</div><div class="pf-actual-kpis">'+
+ const m=pfPeriod(),bank=pfHomeBank(m);
+ return '<div class="grid pf-actual" id="pfMonthOverview"><section class="card span-12 pf-month-head"><div class="row between"><div><small>VISÃO DO MÊS</small><h2>Resumo do mês</h2><p>Veja seus lançamentos e o extrato da conta, sem misturar os totais.</p></div>'+pfPeriodSelect(m)+'</div><div class="pf-actual-kpis">'+
  '<div><span>Entradas pessoais registradas</span><strong id="pfHomeIncome">'+pfVal(m.received,m.inflows.length>0)+'</strong><small>Por mês do recebimento.</small></div>'+
  '<div><span>Gastos registrados</span><strong id="pfHomeSpent">'+pfVal(m.spent,m.spend.length>0)+'</strong><small>Sem pagamento de fatura nem estornos.</small></div>'+
  '<div><span>Parcelas do cartão no período</span><strong id="pfHomeParcels">'+pfVal(m.installmentValue,m.installments.length>0)+'</strong><small>Já incluídas nos gastos acima.</small></div>'+
- '</div><p class="pf-actual-note">Esses valores mostram o que foi registrado, não o saldo da sua conta. O cartão usa a competência da fatura quando identificada; nos demais casos, é usada a data registrada.</p></section>'+
- pfAccountCompare(m,'home')+
+ '</div><p class="pf-actual-note">Esses valores mostram o que foi registrado, não o saldo da sua conta. O cartão usa a competência da fatura quando identificada; nos demais casos, é usada a data registrada.</p>'+pfHomeBankPanel(bank)+'</section>'+
  '<section class="card span-6"><div class="row between"><h3>Maiores categorias</h3><button class="ghost" data-page="importer">Ver gastos</button></div>'+pfCategoryPanel(m)+'</section>'+
- '<section class="card span-6"><h3>Documentos e lançamentos</h3>'+pfDocumentLinks(m)+'<button class="ghost" data-action="pf-choose-source-file">Adicionar documento</button></section>'+
+ '<section class="card span-6"><h3>Documentos e lançamentos</h3>'+pfDocumentLinks(m,bank)+'<button class="ghost" data-action="pf-choose-source-file">Adicionar documento</button></section>'+
  pfCentralCard()+
  '<section class="card span-12"><details><summary>Planejamento, score e reserva</summary><div class="pf-doc-row"><div><strong>Score de planejamento: '+score()+'/100</strong><small>Usa seu cadastro e pode não refletir todos os dados reais.</small></div><button class="ghost" data-page="personal">Ver plano</button></div><div class="pf-doc-row"><div><strong>Renda mensal planejada: '+money(planningIncome())+'</strong><small>Não é dinheiro disponível.</small></div><button class="ghost" data-page="budget">Ver orçamento</button></div></details></section></div>';
 }

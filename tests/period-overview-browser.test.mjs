@@ -34,7 +34,7 @@ try{
   page.on('pageerror',e=>errors.push(e.message));
   page.setDefaultTimeout(9000);
   await page.goto(origin+'/real/');
-  await page.getByRole('heading',{name:'O que você registrou'}).waitFor();
+  await page.getByRole('heading',{name:'Resumo do mês'}).waitFor();
   const snapshot=()=>page.evaluate(k=>localStorage.getItem(k),key);const original=await snapshot();
   await page.getByLabel('Mês consultado').selectOption(month);
   assert.match(await page.locator('#pfHomeIncome').innerText(),/960,00/);
