@@ -6,7 +6,7 @@ const js=readFileSync(new URL('../real/app-v17.js',import.meta.url),'utf8');
 const sw=readFileSync(new URL('../real/sw.js',import.meta.url),'utf8');
 for(const id of ['pfActions','pfAddFile','pfSmartFile','importFile','pfGoogleHome'])assert.equal([...html.matchAll(new RegExp('id="'+id+'"','g'))].length,1);
 assert.match(html,/accept="\.json,\.pdf,\.csv,\.ofx,\.txt/);
-assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v39-conferencia-ourocard/);
+assert.match(html,/app-v17\.js/);assert.match(sw,/pf-real-shell-v40-visao-do-mes/);
 const start=js.indexOf('async function pfSmartKind('),end=js.indexOf("$('#pfAddFile').onclick=",start);
 assert.ok(start>=0&&end>start);
 const calls=[],ctx={toast:message=>calls.push(['message',message]),importLocalBackup:async f=>calls.push(['backup',f.name]),handleBankImport:async(f,kind)=>calls.push(['bank',f.name,kind]),render:()=>calls.push(['render']),page:'home'};
@@ -210,11 +210,10 @@ console.log('OCR: assinatura JPEG/PNG e documentos genéricos não tratados como
 }
 
 {
- const quick=js.slice(js.indexOf('function quickTable(){'),js.indexOf('function income(){'));
+ const home=js.slice(js.indexOf('function home(){'),js.indexOf('function income(){'));
  const income=js.slice(js.indexOf('function income(){'),js.indexOf('function incomeSourceRows(',js.indexOf('function income(){')));
- assert.ok(!quick.includes('bd.lastSync')&&!quick.includes('Valor usado pelo Personal'));
- assert.match(quick,/Fontes variáveis cadastradas/);
- assert.match(quick,/receivedIncome\(\)/);
+ assert.ok(!home.includes('bd.lastSync')&&!home.includes('Pode gastar hoje'));
+ assert.match(home,/Entradas pessoais registradas/);
  assert.match(income,/\$\{pfCentralCard\(\)\}/);
  assert.ok(!income.includes('data-action="sync-business"'));
  console.log('Painel empresarial: consulta Central separada dos indicadores pessoais e sem exibição de valores legados.');
@@ -361,4 +360,23 @@ console.log('OCR: assinatura JPEG/PNG e documentos genéricos não tratados como
  assert.equal(c.pfImportPlan([out.transactions[2]],[old])[0].selected,false);
  assert.equal(c.pfBankPdfKind(['SISBB','BANCO DO BRASIL','Data Movim. Dep. Origem Histórico Documento Valor Saldo']),'statement');
  console.log('Ourocard: tabela isolada, fechamento em centavos, virada do ano, duplicidade legada e exclusão de extrato.');
+}
+
+{
+ const a=js.indexOf('const pfMonthOk='),b=js.indexOf('function pfPeriod(){',a),c={};
+ vm.runInNewContext(js.slice(a,b),c);
+ const older={
+  incomeEntries:[{month:'2026-12',value:250,barraca:true},{month:'2026-12',value:45}],
+  transactions:[
+   {id:'a',month:'2026-10',date:'2026-10-07',source:'Banco do Brasil / Ourocard',file:'antiga.pdf',importedAt:'2026-12-19',kind:'installment',value:20},
+   {id:'b',month:'2026-12',kind:'purchase',value:33,category:'Mercado'},
+   {id:'c',month:'2026-12',kind:'payment',value:99},
+   {id:'d',month:'2026-12',kind:'purchase',value:80,quickCancelledAt:'2026-12-05'}
+  ]};
+ const original=JSON.stringify(older),v=c.pfPeriodData(older,'2026-12');
+ assert.equal(v.spent,3300);assert.equal(v.received,4500);assert.equal(v.installmentValue,0);
+ assert.equal(v.oldInstallmentValue,2000);assert.equal(v.oldFile,'antiga.pdf');
+ assert.equal(v.rows.some(x=>x.id==='d'),true);
+ assert.equal(JSON.stringify(older),original);
+ console.log('Visão do mês: faturas legadas separadas, gastos sem duplicar pagamentos ou cancelamentos.');
 }

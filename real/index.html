@@ -56,6 +56,37 @@
 .pf-quick-attach-icon{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:50%;background:#ebeeed;color:#182421}
 @media(max-width:360px){.pf-quick-composer{gap:5px}.pf-quick-form input{padding:8px 10px}}
 @media(max-width:520px){.pf-quick{width:calc(100% - 16px);margin:auto auto calc(8px + env(safe-area-inset-bottom,0px));border-radius:15px;height:min(530px,calc(100dvh - 18px - env(safe-area-inset-bottom,0px)))}}
+
+/* Personal: recorded data first; projections and secondary tools stay in reach. */
+.pf-more-nav summary{cursor:pointer;color:#cbd5e1;padding:9px 12px;border-radius:9px;font-size:14px}
+.pf-more-nav summary:hover,.pf-more-nav[open] summary{background:#1e293b;color:#fff}
+.pf-more-nav>div{display:grid;padding:4px 0 4px 8px}
+.pf-actual .card{min-width:0}
+.pf-actual .card h3{margin:0 0 9px}
+.pf-actual .card summary{cursor:pointer;font-weight:650}
+.pf-actual .card summary:focus-visible{outline:2px solid #1d4ed8;outline-offset:3px}
+.pf-month-head{background:#112b3c;color:#f8fafc;border:0;padding:clamp(16px,2.4vw,28px)}
+.pf-month-head h2{margin:4px 0;font-size:clamp(22px,3vw,31px);line-height:1.15}
+.pf-month-head p,.pf-month-head small{color:#d5e7ef;margin:6px 0}
+.pf-month-head>div>div>small{font-weight:750;letter-spacing:.08em}
+.pf-actual-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;margin-top:16px}
+.pf-actual-kpis>div{min-width:0;background:#1b3b50;border:1px solid #376078;border-radius:13px;padding:clamp(12px,1.7vw,18px)}
+.pf-actual-kpis span,.pf-actual-kpis small{display:block;font-size:13px}
+.pf-actual-kpis strong{display:block;font-size:clamp(18px,2.5vw,29px);margin:5px 0;overflow-wrap:anywhere;color:#fff}
+.pf-period-label{display:grid;flex:none;gap:4px;font-size:13px;font-weight:600}
+.pf-period-label select{background:#fff;color:#172c40;border:1px solid #cbd5e1;border-radius:9px;padding:8px 11px;margin:0;width:auto;min-width:110px}
+.pf-month-head .pf-actual-note{font-size:13px;margin-top:12px;margin-bottom:0}
+.pf-cat-list,.pf-parcel-list{list-style:none;margin:8px 0 12px;padding:0}
+.pf-cat-list li{margin-bottom:12px}
+.pf-cat-list .progress{margin-top:4px;height:5px}
+.pf-cat-list .progress span{background:#1d6881}
+.pf-doc-row,.pf-parcel-list li{display:flex;justify-content:space-between;align-items:center;gap:9px;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--line)}
+.pf-doc-row small{display:block;color:#475569;margin-top:4px}
+.pf-doc-row div,.pf-parcel-list span{min-width:0;overflow-wrap:anywhere}
+.pf-table-wrap{max-width:100%;overflow:auto}
+@media(max-width:900px){.nav{flex-wrap:wrap;overflow:visible;gap:3px}.nav button{width:auto;padding:7px 9px}.pf-more-nav>div{display:flex;flex-wrap:wrap;gap:4px}.pf-more-nav[open]{width:100%}}
+@media(max-width:620px){.pf-actual-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.pf-actual-kpis>div:last-child{grid-column:1/-1}.pf-period-label{margin-top:8px}}
+.pf-legacy-parcels{border-left:3px solid #1d6881;padding:10px 12px;margin:12px 0;background:#f8fafc}
 </style>
 
 <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -77,11 +108,11 @@
         <div class="top-actions">
           <button id="pfGoogleHome" class="ghost pf-google-status pf-google-off" type="button" data-action="pf-google-status">Conectar ao Google</button>
           
-          <details id="pfActions" class="pf-actions"><summary>+ Ações</summary><div class="pf-action-items"><button type="button" class="ghost" id="pfAddFile">Adicionar arquivo</button><button class="ghost" data-action="add-income-entry">Registrar entrada</button><button class="ghost" data-action="add-expense">Nova despesa planejada</button><button class="ghost" data-action="quick-money">Dinheiro disponível</button><button class="ghost" data-action="quick-buy">Posso comprar?</button><button class="ghost" data-action="export">Exportar dados</button><button class="ghost" data-page="settings">Configurações</button></div></details><input id="pfSmartFile" type="file" accept=".json,.pdf,.csv,.ofx,.txt,application/json,application/pdf,text/csv,application/x-ofx,text/plain,image/jpeg,image/png,.jpg,.jpeg,.png" hidden>
-          <button class="primary" data-action="open-personal">Personal</button>
+          <details id="pfActions" class="pf-actions"><summary>+ Ações</summary><div class="pf-action-items"><button type="button" class="ghost" id="pfAddFile">Adicionar arquivo</button><button class="ghost" data-action="add-income-entry">Registrar entrada</button><button class="ghost" data-action="add-expense">Nova despesa planejada</button><button class="ghost" data-action="quick-buy">Posso comprar?</button><button class="ghost" data-action="export">Exportar dados</button><button class="ghost" data-page="settings">Configurações</button></div></details><input id="pfSmartFile" type="file" accept=".json,.pdf,.csv,.ofx,.txt,application/json,application/pdf,text/csv,application/x-ofx,text/plain,image/jpeg,image/png,.jpg,.jpeg,.png" hidden>
+          <button class="primary" data-action="open-personal">Plano</button>
         </div>
       </header>
-      <div style="padding:12px 20px;background:#fff3cd;color:#664d03" role="status"><strong>Ambiente real:</strong> sincronização manual e automática opcional com Google Drive. Mantenha seu backup original. Importação PDF disponível para teste; integrações comerciais ainda desativadas.</div><div id="pfSyncSummary" role="status" aria-live="polite" style="padding:8px 20px;color:#334155;background:#f1f5f9;font-size:13px;overflow-wrap:anywhere">Sincronização desativada.</div><section id="content" class="content"></section>
+      <div id="pfSyncSummary" role="status" aria-live="polite" style="padding:8px 20px;color:#334155;background:#f1f5f9;font-size:13px;overflow-wrap:anywhere">Sincronização desativada.</div><section id="content" class="content"></section>
     </main>
   </div>
   <div id="modalBackdrop" class="modal-backdrop hidden"><div id="modal" class="modal"></div></div>

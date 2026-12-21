@@ -61,3 +61,5 @@ try {
  }
 } finally {await browser.close();}
 console.log('Tela real do Personal em celular e computador: resumo automático e opções manuais recolhidas, sem gravação.');
+
+await import('./period-overview-browser.test.mjs');
