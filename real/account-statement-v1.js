@@ -124,6 +124,31 @@ const pfAccountStatement=(()=>{
   });
   return {...sum,rows};
  }
+ const purchasePrefix=/^COMPRA (?:COM (?:O |SEU )?CARTAO(?: DE DEBITO)?|NO DEBITO|DEBITO)\b/;
+ const isDebitPurchase=r=>r.cents<0&&r.kind==='review'&&purchasePrefix.test(fold(r.label))&&
+  !/\b(?:CREDITO|ESTORNO|DEVOLUCAO|CANCELAMENTO)\b/.test(fold(r.label));
+ // Supplement the display only. An equal amount near the posted date is
+ // ambiguous, not proof of a duplicate. Keep all such candidates out of totals.
+ function reconcileExpenses(view,transactions){
+  const index=new Map();
+  for(const x of transactions){
+   if(['credit','payment','summary','transfer'].includes(x.kind))continue;
+   const d=iso(x.date),n=Math.round(Number(x.value)*100);
+   if(!d||!Number.isSafeInteger(n)||n<=0)continue;
+   const days=index.get(n)||new Set();
+   days.add(Date.parse(d+'T00:00:00Z')/86400000);index.set(n,days);
+  }
+  const added=[],possible=[],unclassified=[];
+  for(const r of view.rows){
+   if(r.cents>=0||['card-payment','investment'].includes(r.kind))continue;
+   if(!isDebitPurchase(r)){unclassified.push(r);continue;}
+   const desc=fold(r.label).replace(purchasePrefix,'').replace(/^[ .:–-]+/,'');
+   const day=Date.parse(r.date+'T00:00:00Z')/86400000;
+   const days=index.get(-r.cents),match=days&&[-2,-1,0,1,2].some(offset=>days.has(day+offset));
+   (match?possible:added).push({...r,description:desc});
+  }
+  return {added,possible,unclassified};
+ }
  // Use one original statement per month. Never add overlapping windows or
  // assume that a statement covers days outside the dates of its movements.
  function monthView(documents,month,personal){
@@ -136,7 +161,7 @@ const pfAccountStatement=(()=>{
   const rows=doc.rows.filter(r=>r.date.startsWith(month+'-')).sort((a,b)=>a.date.localeCompare(b.date));
   const stat=inspect({rows},personal);
   const payroll=stat.rows.filter(x=>x.kind==='payroll'),card=stat.rows.filter(x=>x.kind==='card-payment');
-  const debitPurchases=stat.rows.filter(x=>x.cents<0&&x.kind==='review'&&/^COMPRA (?:COM (?:O |SEU )?CARTAO|NO DEBITO)\b/.test(fold(x.label)));
+  const debitPurchases=stat.rows.filter(isDebitPurchase);
   const purchaseSet=new Set(debitPurchases);
   const rest=stat.rows.filter(x=>x.cents<0&&x.kind==='review'&&!purchaseSet.has(x));
   const debits=x=>x.reduce((n,r)=>n-r.cents,0);
@@ -146,6 +171,6 @@ const pfAccountStatement=(()=>{
    cardMatches:card.filter(x=>x.match).length,debitPurchases:debits(debitPurchases),otherDebits:debits(rest)};
  }
  const key=x=>JSON.stringify([x.from,x.to,x.closing,x.balanceDate,x.rows]);
- return {accountOfx,parseOfx,isBBPdf,parseBBPdf,inspect,monthView,key};
+ return {accountOfx,parseOfx,isBBPdf,parseBBPdf,inspect,monthView,reconcileExpenses,key};
 })();
 if(typeof module!=='undefined')module.exports=pfAccountStatement;

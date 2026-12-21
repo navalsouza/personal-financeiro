@@ -1,4 +1,4 @@
-const CACHE='pf-real-shell-v43-extrato-no-resumo';
+const CACHE='pf-real-shell-v44-gastos-conciliados';
 const FILES=['/real/index.html','/real/app-v17.js','/real/account-statement-v1.js','/real/install-v1.js','/real/quick-expense-v1.js','/real/quick-capture-v1.js','/real/voice-local-v1.js','/real/voice-local-worker-v1.mjs','/real/manifest.webmanifest','/icon-192.png','/icon-512.png'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES.map(path=>new Request(path,{cache:'reload',credentials:'omit'}))))));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('pf-real-shell-')&&k!==CACHE).map(k=>caches.delete(k))))));

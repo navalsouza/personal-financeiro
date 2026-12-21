@@ -51,3 +51,28 @@ assert.equal(panel.payrollMatches,1);assert.equal(panel.cardMatches,1);
 assert.equal(panel.debitPurchases,1234);assert.equal(panel.otherDebits,3450);assert.equal(panel.fees,1000);
 assert.equal(S.monthView([prev],'2026-04',{}),null);
 console.log('Extrato nas telas: recorte por mês sem somar períodos sobrepostos e correspondências sem gravar lançamentos.');
+
+const debit=(date,label,cents)=>({date,label,cents,kind:'review'});
+const candidate={rows:[...panel.rows,
+ debit('2026-02-10','Compra no débito Farmácia',-4400),
+ debit('2026-02-10','Compra com cartão Farmácia',-4400),
+ debit('2026-02-11','Compra com cartão de crédito Loja',-1122),
+ debit('2026-02-11','Compra no débito Mercado',-3500),
+ debit('2026-02-11','Pix enviado Lanchonete',-5500),
+ debit('2026-02-28','Compra no débito Lanchonete',-991),
+ debit('2026-02-28','Compra com cartão Estorno',-399)
+]};
+const prior=[
+ {date:'2026-02-12',value:35,kind:'purchase'},
+ {date:'2026-03-01',value:9.91,kind:'purchase',statementMonth:'2026-03'},
+ {date:'2026-02-10',value:44,kind:'payment'},
+ {date:'2026-02-10',value:44,kind:'credit'},
+ {date:'2026-02-18',value:44,kind:'purchase'}
+];
+const before=JSON.stringify([candidate,prior]);
+const merged=S.reconcileExpenses(candidate,prior);
+assert.deepEqual(merged.added.map(r=>r.cents),[-1234,-4400,-4400]);
+assert.deepEqual(merged.possible.map(r=>r.cents),[-3500,-991]);
+assert.deepEqual(merged.unclassified.map(r=>r.cents),[-3450,-1000,-1122,-5500,-399]);
+assert.equal(JSON.stringify([candidate,prior]),before);
+console.log('Gastos conciliados: cartão, Pix, transferências, proximidade de datas, duas compras iguais e dados intactos.');

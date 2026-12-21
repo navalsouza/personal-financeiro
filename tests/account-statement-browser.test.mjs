@@ -7,7 +7,9 @@ const files=new Map(paths.map(x=>[x,readFileSync(new URL('../real/'+x,import.met
 const origin='https://personal-financeiro.pages.dev',key='personalFinanceiro.real.v1';
 const fixture={profile:{name:'Fictício'},incomeSources:[],
  incomeEntries:[{id:'pay',value:1000,date:'2026-02-03',month:'2026-02'},{id:'january',value:500,date:'2026-01-03',month:'2026-01'}],
- transactions:[{id:'card',kind:'payment',source:'Banco do Brasil / Ourocard',countAsExpense:false,value:300,date:'2026-02-04',month:'2026-02'}]};
+ transactions:[{id:'card',kind:'payment',source:'Banco do Brasil / Ourocard',countAsExpense:false,value:300,date:'2026-02-04',month:'2026-02'},
+ {id:'charge',kind:'purchase',source:'Banco do Brasil / Ourocard',value:60,date:'2026-02-10',statementMonth:'2026-02',category:'Compras'},
+ {id:'chat',kind:'purchase',source:'Chat',value:45,date:'2026-02-09',month:'2026-02',category:'Supermercado'}]};
 const browser=await chromium.launch({executablePath:process.env.SIA_CHROME_PATH||undefined});
 try{
  for(const width of [390,1440]){
@@ -61,7 +63,7 @@ try{
   assert.match(await front.innerText(),/1.000,00/);
   assert.doesNotMatch(await front.innerText(),/2.000,00/);
   assert.match(await front.innerText(),/Outros extratos do mês não foram somados/);
-  assert.match(await page.locator('#pfHomeSpent').innerText(),/Sem registro/);
+  assert.match(await page.locator('#pfHomeSpent').innerText(),/105,00/);
   await docs.getByRole('button',{name:'Abrir extrato',exact:true}).click();
   await page.locator('#pfStatementClose').waitFor();
   await page.locator('#pfStatementClose').click();
@@ -81,6 +83,25 @@ try{
   assert.deepEqual((await data()).transactions,fixture.transactions);
   await page.reload();await front.waitFor();
   assert.deepEqual(await data(),latest);
+  const moves=[['20260208','-45.00','Compra no débito Supermercado'],['20260211','-18.00','Compra no débito Farmácia'],
+   ['20260212','-60.00','Compra com cartão de crédito Teste'],['20260212','-70.00','Pix enviado Teste']];
+  const extra=moves.map(([date,value,label],i)=>'<STMTTRN><DTPOSTED>'+date+'<TRNAMT>'+value+'<FITID>extra'+i+'<NAME>'+label+'</STMTTRN>').join('');
+  const newer={...ofx,name:'conta-ficticia-estendida.ofx',buffer:Buffer.from(syntheticOfx.replace('</BANKTRANLIST>',extra+'</BANKTRANLIST>').replace('605.50','412.50').replace('20260207000000</LEDGERBAL>','20260212000000</LEDGERBAL>'))};
+  await send(newer);
+  await page.getByRole('button',{name:'Guardar extrato',exact:true}).click();
+  await front.getByText('Entrou na conta',{exact:true}).waitFor();
+  assert.match(await page.locator('#pfHomeSpent').innerText(),/123,00/);
+  const categories=page.locator('section.card').filter({has:page.getByRole('heading',{name:'Maiores categorias',exact:true})});
+  assert.match(await categories.innerText(),/Saúde\s+R\$\s*18,00/);
+  assert.match(await categories.innerText(),/1 de 1 coincidem/);
+  assert.match(await categories.innerText(),/1 possível\(is\) duplicidade/);
+  await categories.getByText('Ver conferência do extrato',{exact:true}).click();
+  await categories.getByText('Compra no débito Farmácia',{exact:false}).waitFor();
+  await page.locator('#nav [data-page=budget]').click();
+  await page.getByText('Compras só no extrato: R$ 18,00.',{exact:false}).waitFor();
+  assert.deepEqual((await data()).transactions,fixture.transactions);
+  assert.deepEqual((await data()).incomeEntries,fixture.incomeEntries);
+  assert.deepEqual((await data()).bankStatements.slice(0,2),latest.bankStatements);
   await ctx.close();
  }
 }finally{await browser.close();}

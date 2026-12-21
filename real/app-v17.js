@@ -411,7 +411,7 @@ function pfPeriodSelect(m){
 }
 function pfVal(cents,known=true){return known?money(cents/100):'Sem registro'}
 function pfCategoryPanel(m){
- if(!m.sections.length)return '<p class="muted">Nenhum gasto registrado neste mês. Isso não significa que não houve gastos.</p>';
+ if(!m.sections.length)return '<p class="muted">Nenhum gasto identificado neste mês. Isso não significa que não houve gastos.</p>';
  return '<ul class="pf-cat-list">'+m.sections.slice(0,5).map(([name,n])=>'<li><div class="row between"><span>'+pfBpEscape(name)+'</span><strong>'+pfVal(n)+'</strong></div><div class="progress"><span style="width:'+Math.min(100,n/m.spent*100)+'%"></span></div></li>').join('')+'</ul>';
 }
 function pfHomeBank(m){
@@ -423,12 +423,35 @@ function pfHomeBank(m){
  const status=month?'Movimentos de '+pfAccountDates(month)+'.':latest?'Nenhum extrato com movimentos neste mês. Último guardado: '+pfAccountDates(latest)+'.':'Nenhum extrato guardado neste aparelho.';
  return {month,action,label,status};
 }
+function pfCombinedExpenses(m,bank){
+ const month=bank.month;
+ if(!month)return {...m,bankSpending:null};
+ const result=pfAccountStatement.reconcileExpenses(month,state.transactions||[]);
+ const added=result.added.map(r=>({...r,category:categoryFor(r.description)}));
+ const addedTotal=added.reduce((n,r)=>n-r.cents,0),categories=new Map(m.sections);
+ for(const r of added)categories.set(r.category,(categories.get(r.category)||0)-r.cents);
+ const card=m.spend.filter(x=>x.source==='Banco do Brasil / Ourocard').reduce((n,x)=>n+Math.round(Number(x.value)*100),0);
+ return {...m,spent:m.spent+addedTotal,sections:[...categories].sort((a,b)=>b[1]-a[1]),
+  bankSpending:{...result,added,addedTotal,card,registered:m.spent,month}};
+}
+function pfCombinedAmount(m){return pfVal(m.spent,m.spend.length>0||!!m.bankSpending?.added.length)}
+function pfCombinedDetails(m){
+ const a=m.bankSpending;if(!a)return '';
+ const fmt=pfVal;
+ const note='Fatura Ourocard: '+fmt(a.card)+' · Outros lançamentos: '+fmt(a.registered-a.card)+' · Compras só no extrato: '+fmt(a.addedTotal)+'.';
+ const paymentNote=a.month.cardCount?' Pagamentos de cartão: '+fmt(a.month.cardPayments)+' (só saída da conta; '+a.month.cardMatches+' de '+a.month.cardCount+' coincidem em data e valor com o Ourocard).':'';
+ const checkNote=a.possible.length||a.unclassified.length?' Fora do total: '+a.possible.length+' possível(is) duplicidade(s) e '+a.unclassified.length+' outra(s) saída(s) sem classificação segura.':'';
+ const row=(r,status)=>'<li><span>'+pfDisplayDate(r.date)+' · '+pfBpEscape(r.label)+' <small>('+status+')</small></span><strong>'+fmt(-r.cents)+'</strong></li>';
+ const list=[...a.added.map(r=>row(r,pfBpEscape(r.category))),...a.possible.map(r=>row(r,'possível duplicidade')), ...a.unclassified.map(r=>row(r,'fora do total'))];
+ return '<div class="pf-combined-detail"><p class="muted">'+note+paymentNote+checkNote+'</p>'+
+  (list.length?'<details><summary>Ver conferência do extrato</summary><ul class="pf-parcel-list">'+list.join('')+'</ul></details>':'')+'</div>';
+}
 function pfHomeBankPanel(bank){
  const {month,action,label,status}=bank;
  const kpi=(label,v)=>'<div><small>'+label+'</small><strong>'+v+'</strong></div>';
  return '<section class="pf-home-bank" id="pfBankCompare-home" aria-labelledby="pfHomeBankTitle"><div class="row between"><div><h3 id="pfHomeBankTitle" tabindex="-1">Extrato da conta-corrente</h3><p>'+status+'</p></div><button class="ghost" data-action="'+action+'">'+label+'</button></div>'+
  (month?'<div class="pf-home-bank-kpis">'+kpi('Entrou na conta',pfVal(month.inflow))+kpi('Saiu da conta',pfVal(month.outflow))+kpi(month.balanceDate?'Saldo do extrato em '+pfDisplayDate(month.balanceDate):'Saldo do extrato',month.closing==null?'Não informado':pfVal(month.closing))+
- '</div><p class="pf-home-bank-note">Não é saldo em tempo real. As saídas da conta não são somadas aos gastos registrados.'+(month.other?' Outros extratos do mês não foram somados.':'')+'</p>':'')+'</section>';
+ '</div><p class="pf-home-bank-note">Não é saldo em tempo real. O total de saídas não é somado aos gastos; só entram compras identificadas sem possível duplicidade.'+(month.other?' Outros extratos do mês não foram somados.':'')+'</p>':'')+'</section>';
 }
 function pfDocumentLinks(m,bank){
  const bp=m.bp?'<strong>BP da Marinha · '+pfDisplayMonth(m.bp.month)+'</strong><small>'+(m.pay?'Líquido registrado em '+pfDisplayDate(m.pay.date)+'.':'Documento arquivado; o recebimento é conferido em Rendas.')+'</small>':'<strong>Contracheque</strong><small>Nenhum documento no histórico.</small>';
@@ -444,13 +467,13 @@ function pfParcelPanel(m){
  '<button class="ghost" data-page="importer">Ver movimentações</button></section>';
 }
 function home(){
- const m=pfPeriod(),bank=pfHomeBank(m);
- return '<div class="grid pf-actual" id="pfMonthOverview"><section class="card span-12 pf-month-head"><div class="row between"><div><small>VISÃO DO MÊS</small><h2>Resumo do mês</h2><p>Veja seus lançamentos e o extrato da conta, sem misturar os totais.</p></div>'+pfPeriodSelect(m)+'</div><div class="pf-actual-kpis">'+
+ const period=pfPeriod(),bank=pfHomeBank(period),m=pfCombinedExpenses(period,bank);
+ return '<div class="grid pf-actual" id="pfMonthOverview"><section class="card span-12 pf-month-head"><div class="row between"><div><small>VISÃO DO MÊS</small><h2>Resumo do mês</h2><p>Veja quanto gastou e quanto entrou ou saiu da conta.</p></div>'+pfPeriodSelect(m)+'</div><div class="pf-actual-kpis">'+
  '<div><span>Entradas pessoais registradas</span><strong id="pfHomeIncome">'+pfVal(m.received,m.inflows.length>0)+'</strong><small>Por mês do recebimento.</small></div>'+
- '<div><span>Gastos registrados</span><strong id="pfHomeSpent">'+pfVal(m.spent,m.spend.length>0)+'</strong><small>Sem pagamento de fatura nem estornos.</small></div>'+
+ '<div><span>Gastos identificados</span><strong id="pfHomeSpent">'+pfCombinedAmount(m)+'</strong><small>Fatura, outros lançamentos e compras da conta sem possível duplicidade.</small></div>'+
  '<div><span>Parcelas do cartão no período</span><strong id="pfHomeParcels">'+pfVal(m.installmentValue,m.installments.length>0)+'</strong><small>Já incluídas nos gastos acima.</small></div>'+
- '</div><p class="pf-actual-note">Esses valores mostram o que foi registrado, não o saldo da sua conta. O cartão usa a competência da fatura quando identificada; nos demais casos, é usada a data registrada.</p>'+pfHomeBankPanel(bank)+'</section>'+
- '<section class="card span-6"><div class="row between"><h3>Maiores categorias</h3><button class="ghost" data-page="importer">Ver gastos</button></div>'+pfCategoryPanel(m)+'</section>'+
+ '</div><p class="pf-actual-note">Pagamento de fatura não é nova compra. A fatura usa a competência identificada; as compras da conta usam a data do extrato.</p>'+pfHomeBankPanel(bank)+'</section>'+
+ '<section class="card span-6"><div class="row between"><h3>Maiores categorias</h3><button class="ghost" data-page="importer">Ver gastos</button></div>'+pfCategoryPanel(m)+pfCombinedDetails(m)+'</section>'+
  '<section class="card span-6"><h3>Documentos e lançamentos</h3>'+pfDocumentLinks(m,bank)+'<button class="ghost" data-action="pf-choose-source-file">Adicionar documento</button></section>'+
  pfCentralCard()+
  '<section class="card span-12"><details><summary>Planejamento, score e reserva</summary><div class="pf-doc-row"><div><strong>Score de planejamento: '+score()+'/100</strong><small>Usa seu cadastro e pode não refletir todos os dados reais.</small></div><button class="ghost" data-page="personal">Ver plano</button></div><div class="pf-doc-row"><div><strong>Renda mensal planejada: '+money(planningIncome())+'</strong><small>Não é dinheiro disponível.</small></div><button class="ghost" data-page="budget">Ver orçamento</button></div></details></section></div>';
@@ -480,9 +503,9 @@ function barracaStatus(){
 }
 
 function budget(){
- const m=pfPeriod();
- return `<div class="grid pf-actual"><section class="card span-12"><div class="row between"><div><h3>Gastos do período</h3><p class="muted">O que foi registrado, sem contar pagamento de fatura como nova despesa.</p></div>${pfPeriodSelect(m)}</div>
- <div class="kpi">${pfVal(m.spent,m.spend.length>0)}</div>${pfCategoryPanel(m)}<button class="ghost" data-page="importer">Ver movimentações</button></section>
+ const period=pfPeriod(),m=pfCombinedExpenses(period,pfHomeBank(period));
+ return `<div class="grid pf-actual"><section class="card span-12"><div class="row between"><div><h3>Gastos do período</h3><p class="muted">Fatura, outros lançamentos e compras identificadas no extrato, sem recontar pagamentos de fatura.</p></div>${pfPeriodSelect(m)}</div>
+ <div class="kpi">${pfCombinedAmount(m)}</div>${pfCategoryPanel(m)}${pfCombinedDetails(m)}<button class="ghost" data-page="importer">Ver movimentações</button></section>
  ${pfAccountCompare(m,'budget')}
  <section class="card span-12"><div class="row between"><div><h3>Planejamento mensal</h3><p class="muted">Renda planejada de ${money(planningIncome())}. Estimativa não é saldo bancário.</p></div><button class="primary" data-action="add-expense">Planejar despesa</button></div>
  ${state.expenses.length?listRows(state.expenses,'expense'):'<p class="muted">Nenhuma despesa planejada. Isso não significa que todo o valor da renda está disponível.</p>'}</section></div>`;
@@ -502,13 +525,13 @@ function calendar(){const subs=sum(state.subscriptions,'value'),prov=sum(state.p
 function simulator(){return `<div class="grid"><div class="card span-6"><h3>Simular uma compra</h3><p class="muted">Usa valores planejados, não saldo bancário nem limite do cartão.</p><div class="form-grid"><label>Valor<input id="simBuy" type="number" value="1000"></label><label>Parcelas<input id="simInstallments" type="number" value="1"></label><label>Entrada<input id="simDown" type="number" value="0"></label></div><button class="primary" data-action="simulate-buy">Simular compra</button><p id="simBuyResult" class="muted"></p></div><div class="card span-6"><h3>Recebi dinheiro extra</h3><label>Valor<input id="simExtra" type="number" value="1000"></label><p class="muted">O Personal distribuirá por prioridades.</p><button class="primary" data-action="simulate-extra">Simular</button><p id="simExtraResult" class="muted"></p></div></div>`}
 function importer(){
  const hist=[...(state.importHistory||[])].sort((a,b)=>(b.at||'').localeCompare(a.at||''));
- const m=pfPeriod(),tx=m.rows,cats=m.sections.map(([k,n])=>[k,n/100]);
+ const period=pfPeriod(),m=pfCombinedExpenses(period,pfHomeBank(period)),tx=m.rows,cats=m.sections.map(([k,n])=>[k,n/100]);
  const last=hist[0];
  return `<div class="grid">
  <div class="card span-8"><h3>Importar documento bancário</h3><p class="muted">Aceita fatura Ourocard, contracheque PAPEM, extrato de conta em OFX ou PDF compatível do BB, CSV e imagens de comprovantes. Leitura no navegador; internet necessária para carregar as bibliotecas. Confira os lançamentos antes de gravar.</p><label class="file-drop"><strong>Escolher arquivo</strong><span>PDF, JPEG, PNG, CSV ou OFX</span><input id="bankImportFile" type="file" accept="application/pdf,.pdf,text/csv,.csv,application/x-ofx,.ofx,image/jpeg,image/png,.jpg,.jpeg,.png" hidden></label><div id="importStatus" class="muted" style="margin-top:12px"></div></div>
- ${card('Gastos registrados',`<div class="kpi">${pfVal(m.spent,m.spend.length>0)}</div>${pfPeriodSelect(m)}<p class="muted">Créditos e estornos registrados: ${pfVal(m.credits,m.credits>0)}.</p>`,4)}
+ ${card('Gastos identificados',`<div class="kpi">${pfCombinedAmount(m)}</div>${pfPeriodSelect(m)}<p class="muted">Créditos e estornos registrados: ${pfVal(m.credits,m.credits>0)}.</p>`,4)}
  ${pfAccountCard()}
- <div class="card span-12"><div class="row between"><div><h3>Resumo por categoria — ${pfDisplayMonth(m.month)}</h3><p class="muted">Pagamentos da fatura não entram como nova despesa.</p></div>${last?`<button class="ghost danger" data-action="undo-last-import">Desfazer última importação</button>`:''}</div>${cats.length?`<div class="cat-summary">${cats.map(([c,v])=>`<div class="cat-chip"><span>${pfBpEscape(c)}</span><strong>${money(v)}</strong></div>`).join('')}</div>`:'<p class="muted">Sem gastos importados neste mês.</p>'}</div>
+ <div class="card span-12"><div class="row between"><div><h3>Resumo por categoria — ${pfDisplayMonth(m.month)}</h3><p class="muted">Pagamentos da fatura não entram como nova despesa.</p></div>${last?`<button class="ghost danger" data-action="undo-last-import">Desfazer última importação</button>`:''}</div>${cats.length?`<div class="cat-summary">${cats.map(([c,v])=>`<div class="cat-chip"><span>${pfBpEscape(c)}</span><strong>${money(v)}</strong></div>`).join('')}</div>`:'<p class="muted">Sem gastos identificados neste mês.</p>'}${pfCombinedDetails(m)}</div>
  <div class="card span-12"><div class="row between"><div><h3>Últimas importações</h3><p class="muted">Use “Ver fatura” para analisar exatamente o que veio de um arquivo.</p></div></div>${hist.length?`<table><tr><th>Data</th><th>Arquivo</th><th>Tipo</th><th>Lançamentos</th><th>Ignorados</th><th></th></tr>${hist.slice(0,12).map(x=>`<tr><td>${pfDisplayDate((x.at||'').slice(0,10))}</td><td>${pfBpEscape(x.file||'')}</td><td>${pfBpEscape(x.format||'')}</td><td>${x.imported||0}</td><td>${x.duplicates||0}</td><td><button class="ghost" data-view-file="${encodeURIComponent(x.file||'')}">Ver fatura</button></td></tr>`).join('')}</table>`:'<p class="muted">Nenhum documento importado ainda.</p>'}</div>
  <div class="card span-12"><div class="row between"><div><h3>Movimentações registradas</h3><p class="muted">Clique em Editar para corrigir categoria. O Personal aprende a correção para próximas importações.</p></div><div class="row"><select id="txCatFilter"><option value="">Todas as categorias</option>${TX_CATEGORIES.map(c=>`<option>${c}</option>`).join('')}</select><select id="txKindFilter"><option value="">Todos os tipos</option>${['purchase','installment','fee','payment','credit'].map(k=>`<option value="${k}">${txKindLabel(k)}</option>`).join('')}</select></div></div><div class="pf-table-wrap" id="txTableWrap">${renderTxTable(tx)}</div></div>
  <div class="card span-12"><h3>Regras aprendidas</h3><p class="muted">${(state.categoryRules||[]).length} estabelecimento(s) aprendido(s). As regras são salvas apenas neste navegador e vão no backup JSON.</p>${(state.categoryRules||[]).length?`<table><tr><th>Estabelecimento</th><th>Categoria</th><th>Exemplo</th><th></th></tr>${state.categoryRules.slice(-20).reverse().map(r=>`<tr><td>${r.key}</td><td>${r.category}</td><td class="muted">${r.example||''}</td><td><button class="ghost" data-delete-rule="${r.id}">Excluir regra</button></td></tr>`).join('')}</table>`:''}</div>
