@@ -169,8 +169,8 @@ const pfQuickCapture=(()=>{
      const words=[amount,name,result.payment,result.date].filter(Boolean).join(' ');
      setDraft(words,'receipt');
      say(result.date?'Confira o valor e a compra no campo abaixo. Toque em enviar para lançar.':'Confira o valor e a descrição. Sem data clara na nota, a sugestão usa hoje. Corrija se precisar e toque em enviar.');
-    }catch{
-     if(revision===job&&dialog.open)say('Não consegui ler. Tente um PDF, CSV, OFX, JPEG ou PNG de até 10 MB, ou digite o gasto.');
+    }catch(e){
+     if(revision===job&&dialog.open)say(e?.code==='PF_STATEMENT'?e.message:'Não consegui ler. Tente um PDF, CSV, OFX, JPEG ou PNG de até 10 MB, ou digite o gasto.');
     }finally{if(revision===job)reading=false;}
    });
   }

@@ -87,6 +87,10 @@
 @media(max-width:900px){.nav{flex-wrap:wrap;overflow:visible;gap:3px}.nav button{width:auto;padding:7px 9px}.pf-more-nav>div{display:flex;flex-wrap:wrap;gap:4px}.pf-more-nav[open]{width:100%}}
 @media(max-width:620px){.pf-actual-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.pf-actual-kpis>div:last-child{grid-column:1/-1}.pf-period-label{margin-top:8px}}
 .pf-legacy-parcels{border-left:3px solid #1d6881;padding:10px 12px;margin:12px 0;background:#f8fafc}
+.pf-account-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0}
+.pf-account-kpis>div{padding:10px;border:1px solid var(--line);border-radius:10px;background:#f8fafc}
+.pf-account-kpis small,.pf-account-kpis strong{display:block;overflow-wrap:anywhere}
+.pf-account-kpis small{color:#475569}
 </style>
 
 <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -170,6 +174,7 @@
   <script src="/real/voice-local-v1.js"></script>
   <script src="/real/quick-capture-v1.js"></script>
   <script src="/real/quick-expense-v1.js"></script>
+<script src="/real/account-statement-v1.js"></script>
 <script src="/real/app-v17.js"></script>
 </body>
 </html>
