@@ -1313,14 +1313,14 @@ const pfCloud=(()=>{
  const clientId='813189699634-kavqlsrb1sa3m0aeb5anhahd2oqhh6ba.apps.googleusercontent.com';
  const baseKey=KEY+'.cloudBase', backupKey=KEY+'.beforeCloudRestore', accountKey=KEY+'.cloudAccount',autoPrefKey=KEY+'.cloudAutoPreference',reconnectKey=KEY+'.cloudReconnectPreference',autoBackupKey=KEY+'.beforeAutoReceive';
  const autoWanted=()=>localStorage.getItem(autoPrefKey)!=='off';
- let attempt=0;
+ let attempt=0,quietTried=false;
  let token=null,expires=0,account='',verified=false,connecting=false,busy=false,auto=false,timer=0,expiryTimer=0,stale=false,autoHeld=false,watching=false,msg='Aguardando conexão Google.',versions=[],head=null;
  const el=id=>document.getElementById(id);
  const current=()=>JSON.stringify(state);
  const authorized=()=>location.origin===origin&&!!token&&Date.now()<expires&&!pfLoadError;
  const isConnected=()=>authorized()&&verified&&!!account&&!stale&&navigator.onLine!==false&&localStorage.getItem(accountKey)===account;
  function refresh(){
-  if(token&&Date.now()>=expires&&!busy){token=null;account='';verified=false;auto=false;clearTimeout(timer);msg='Autorização expirada. Clique em Conectar Google novamente.';}
+  if(token&&Date.now()>=expires&&!busy){token=null;account='';verified=false;auto=false;clearTimeout(timer);msg='Autorização expirada. A conexão pode ser retomada ao voltar ao app; se o Google pedir, clique em Conectar ao Google.';}
   const allowed=authorized()&&!!account&&!busy&&!stale&&localStorage.getItem(accountKey)===account;
   const summary=el('pfSyncSummary');if(summary)summary.textContent=(auto?'Automático ativo nesta sessão':'Automático desativado')+' — '+msg;
   if(el('pfCloudStatus')){const status=el('pfCloudStatus');status.textContent=msg;const warning=/bloquead|conflito|falha|atenção|expirad/i.test(msg);status.style.color=warning?'#991b1b':'#0f172a';status.style.background=warning?'#fef2f2':'#f8fafc';status.style.borderColor=warning?'#fca5a5':'#cbd5e1';}
@@ -1402,7 +1402,7 @@ const pfCloud=(()=>{
   if(!quiet)localStorage.setItem(reconnectKey,'on');
   if(location.origin!==origin)return say('Use exclusivamente '+origin);
   if(!window.google?.accounts?.oauth2){say('Autorização Google ainda não carregada. Clique em Conectar ao Google novamente.');if(!quiet)alert(msg);return;}
-  stopAuto();token=null;account='';verified=false;connecting=true;busy=true;const generation=++attempt;let timeout=0;
+  quietTried=true;stopAuto();token=null;account='';verified=false;connecting=true;busy=true;const generation=++attempt;let timeout=0;
   const failed=t=>{if(generation!==attempt)return;clearTimeout(timeout);++attempt;token=null;expires=0;account='';verified=false;connecting=false;stopAuto();say(quiet?'Conexão automática não disponível. Clique em Conectar ao Google.':t);finish();if(!quiet)alert(msg)};
   say(quiet?'Tentando reconectar ao Google...':'Autorize sua conta Google.');
   if(quiet)timeout=setTimeout(()=>failed('Tempo de autorização excedido.'),15000);
@@ -1420,12 +1420,12 @@ const pfCloud=(()=>{
       if(pinned&&pinned!==account)throw Error('Conta diferente da vinculada neste navegador. Desconecte e use a conta original.');
       if(!pinned){if(quiet||!confirm('Vincular este ambiente financeiro à conta '+email+'? Confirme que é sua conta pessoal correta.'))throw Error('Vinculação cancelada.');localStorage.setItem(accountKey,account);}
       const h=await list(true);
-      verified=true;
+      verified=true;quietTried=false;
       say(h?'Conectado. Conferindo sincronização.':versions.length?'Conflito detectado. Baixe as versões para revisão; envio e restauração bloqueados.':'Conectado. Ainda não há versões financeiras.');
       if(autoWanted())await resumeAuto(h);
      }catch(e){failed('Falha na conexão: '+e.message)}finally{if(generation===attempt){connecting=false;finish()}}
     },error_callback:e=>failed('Falha na autorização: '+(e.type||'pop-up')+'. Tente novamente.')
-   }).requestAccessToken({prompt:quiet?'none':localStorage.getItem(accountKey)?'':'select_account'});
+   }).requestAccessToken({prompt:quiet?'none':'select_account'});
   }catch(e){failed('Falha ao iniciar autorização: '+e.message)}
  }
  async function send(automatic=false){
@@ -1546,12 +1546,28 @@ const pfCloud=(()=>{
   localStorage.setItem(autoPrefKey,'on');autoHeld=false;busy=true;say('Conferindo a versão de referência...');
   try{await resumeAuto(await list());}catch(e){stopAuto();say('Ativação bloqueada: '+e.message)}finally{finish()}
  }
+ // Reuse the in-memory session first. Ask Google quietly at most once per
+ // disconnected stretch, only for an already linked account. No token is persisted.
+ function reconnectReady(){
+  if(busy||stale||pfLoadError||document.hidden||navigator.onLine===false||authorized()||
+     quietTried||location.origin!==origin||!localStorage.getItem(accountKey)||localStorage.getItem(reconnectKey)==='off')return;
+  if(window.google?.accounts?.oauth2)connect(true);
+ }
+ function resumeSession(){
+  refresh();
+  if(authorized()){void poll();return;}
+  reconnectReady();
+ }
  function startup(){
-  if(!watching){watching=true;setInterval(()=>void poll(),60000);}
-  if(!localStorage.getItem(accountKey)||localStorage.getItem(reconnectKey)==='off'||pfLoadError)return;
-  let checks=0;
-  const ready=()=>{if(busy||isConnected()||localStorage.getItem(reconnectKey)==='off')return;if(window.google?.accounts?.oauth2){connect(true);return}if(++checks<20)setTimeout(ready,500);else say('Clique em Conectar ao Google para iniciar a sessão.');};
-  ready();
+  if(!watching){
+   watching=true;setInterval(()=>void poll(),60000);
+   window.addEventListener('pageshow',resumeSession);
+   window.addEventListener('focus',resumeSession);
+   const gis=document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+   gis?.addEventListener('load',reconnectReady,{once:true});
+   gis?.addEventListener('error',()=>{if(!authorized()&&!busy&&localStorage.getItem(accountKey)&&localStorage.getItem(reconnectKey)!=='off')say('O Google não carregou. Seus dados locais foram mantidos.');},{once:true});
+  }
+  resumeSession();
  }
  async function exportVersion(){
   if(busy||!authorized()||!account||stale)return;
@@ -1567,8 +1583,8 @@ const pfCloud=(()=>{
  function disconnect(){if(busy)return;localStorage.setItem(reconnectKey,'off');++attempt;stopAuto();clearTimeout(expiryTimer);token=null;expires=0;account='';verified=false;say('Sessão encerrada. Nenhum arquivo foi excluído.')}
  window.addEventListener('storage',e=>{if(e.key===KEY||e.key===baseKey||e.key===accountKey||e.key===null){stale=true;stopAuto();say('Outra aba alterou os dados. Recarregue esta página antes de sincronizar.')}});
  window.addEventListener('offline',()=>{clearTimeout(timer);say('Sem internet. Dados locais preservados; a consulta será retomada ao voltar.');});
- window.addEventListener('online',()=>{refresh();void poll()});
- document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();void poll()}});
+ window.addEventListener('online',resumeSession);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)resumeSession();});
  function pauseForImport(){if(busy||stale)throw Error('Aguarde a sincronização ou recarregue a página se outra aba alterou os dados.');autoHeld=true;stopAuto();say('Sincronização pausada após restauração ou redefinição local.');}
  return {connect,send,receive,history,toggleAuto,downloadBackup,disconnect,refresh,changed,pauseForImport,exportVersion,pauseOnError,isConnected,startup};
 })();
