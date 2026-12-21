@@ -6,7 +6,7 @@ const paths=['index.html','app-v17.js','account-statement-v1.js','install-v1.js'
 const files=new Map(paths.map(x=>[x,readFileSync(new URL('../real/'+x,import.meta.url))]));
 const origin='https://personal-financeiro.pages.dev',key='personalFinanceiro.real.v1';
 const fixture={profile:{name:'Fictício'},incomeSources:[],
- incomeEntries:[{id:'pay',value:1000,date:'2026-02-03',month:'2026-02'}],
+ incomeEntries:[{id:'pay',value:1000,date:'2026-02-03',month:'2026-02'},{id:'january',value:500,date:'2026-01-03',month:'2026-01'}],
  transactions:[{id:'card',kind:'payment',source:'Banco do Brasil / Ourocard',countAsExpense:false,value:300,date:'2026-02-04',month:'2026-02'}]};
 const browser=await chromium.launch({executablePath:process.env.SIA_CHROME_PATH||undefined});
 try{
@@ -28,6 +28,10 @@ try{
   });
   const page=await ctx.newPage();
   page.setDefaultTimeout(9000);await page.goto(origin+'/real/');
+  const front=page.locator('.pf-month-head #pfBankCompare-home');
+  const docs=page.locator('section.card').filter({has:page.getByRole('heading',{name:'Documentos e lançamentos'})});
+  await front.getByText('Nenhum extrato guardado neste aparelho.').waitFor();
+  await docs.getByRole('button',{name:'Adicionar extrato',exact:true}).waitFor();
   const launch=page.getByRole('button',{name:'Lançar gasto'}),d=page.locator('#pfQuickDialog');
   const data=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
   const send=async(file)=>{if(!await d.isVisible())await launch.click();await d.getByRole('button',{name:'Anexar',exact:true}).click();const chooser=page.waitForEvent('filechooser');await d.getByRole('button',{name:'Arquivos',exact:true}).click();await (await chooser).setFiles(file);};
@@ -37,7 +41,8 @@ try{
   assert.match(await page.locator('#modal').innerText(),/2 possível\(is\) correspondência/);
   assert.deepEqual(await data(),fixture);
   await page.getByRole('button',{name:'Guardar extrato',exact:true}).click();
-  await page.getByRole('heading',{name:'Movimentações',exact:true}).waitFor();
+  await front.getByText('Entrou na conta',{exact:true}).waitFor();
+  assert.equal(await page.getByLabel('Mês consultado').inputValue(),'2026-02');
   let latest=await data();assert.equal(latest.bankStatements.length,1);
   assert.deepEqual(latest.transactions,fixture.transactions);assert.deepEqual(latest.incomeEntries,fixture.incomeEntries);
   await send(ofx);
@@ -53,18 +58,18 @@ try{
   await page.getByRole('button',{name:'Guardar extrato',exact:true}).click();
   await d.waitFor({state:'hidden'});
   latest=await data();assert.equal(latest.bankStatements.length,2);
-  await page.locator('#nav [data-page=home]').click();
-  const panel=page.locator('#content section').filter({has:page.getByRole('heading',{name:'Extrato da conta',exact:true})});
-  const amounts=await panel.innerText();
-  assert.match(amounts,/1.000,00/);assert.doesNotMatch(amounts,/2.000,00/);
-  await panel.getByRole('button',{name:'Abrir extrato',exact:true}).click();
-  await page.locator('#pfStatementClose').waitFor();
-  await page.locator('#pfStatementClose').click();
-  await page.getByLabel('Mês consultado').selectOption('2026-02');
-  const front=page.locator('#pfBankCompare-home');
   assert.match(await front.innerText(),/1.000,00/);
   assert.doesNotMatch(await front.innerText(),/2.000,00/);
   assert.match(await front.innerText(),/Outros extratos do mês não foram somados/);
+  assert.match(await page.locator('#pfHomeSpent').innerText(),/Sem registro/);
+  await docs.getByRole('button',{name:'Abrir extrato',exact:true}).click();
+  await page.locator('#pfStatementClose').waitFor();
+  await page.locator('#pfStatementClose').click();
+  assert.ok(await front.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await page.getByLabel('Mês consultado').selectOption('2026-01');
+  await front.getByRole('button',{name:'Abrir último extrato'}).waitFor();
+  assert.doesNotMatch(await front.innerText(),/1.000,00/);
+  await page.getByLabel('Mês consultado').selectOption('2026-02');
   await page.locator('#nav [data-page=income]').click();
   assert.match(await page.locator('#pfBankCompare-income').innerText(),/1 de 1/);
   await page.locator('#nav [data-page=budget]').click();
@@ -74,7 +79,7 @@ try{
   assert.match(await page.locator('#pfBankCompare-debts').innerText(),/300,00/);
   assert.match(await page.locator('#pfBankCompare-debts').innerText(),/1 de 1/);
   assert.deepEqual((await data()).transactions,fixture.transactions);
-  await page.reload();await panel.waitFor();
+  await page.reload();await front.waitFor();
   assert.deepEqual(await data(),latest);
   await ctx.close();
  }
