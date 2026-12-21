@@ -304,7 +304,8 @@ function pfPeriodData(data,now,selection=''){
  const cents=v=>{const n=Math.round(Number(v)*100);return Number.isSafeInteger(n)&&n>0?n:0};
  const tx=(data.transactions||[]).filter(x=>pfMonthOk(pfTxMonth(x)));
  const income=(data.incomeEntries||[]).filter(x=>!x.barraca&&cents(x.value));
- const months=[...new Set([now,...tx.map(pfTxMonth),...income.map(x=>x.month)])].filter(pfMonthOk).sort().reverse();
+ const statementMonths=[...new Set((data.bankStatements||[]).flatMap(d=>d.rows.map(row=>row.date.slice(0,7))))];
+ const months=[...new Set([now,...tx.map(pfTxMonth),...income.map(x=>x.month),...statementMonths])].filter(pfMonthOk).sort().reverse();
  const month=months.includes(selection)?selection:now;
  const rows=tx.filter(x=>pfTxMonth(x)===month).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
  const inflows=income.filter(x=>x.month===month).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
@@ -359,6 +360,22 @@ function pfAccountRows(data){
  const {rows}=pfAccountStatement.inspect(data,state);
  return '<div class="pf-table-wrap import-preview"><table><thead><tr><th>Data</th><th>Histórico</th><th>Tipo</th><th>Valor na conta</th></tr></thead><tbody>'+
  rows.map(r=>'<tr><td>'+pfDisplayDate(r.date)+'</td><td>'+pfBpEscape(r.label)+'</td><td>'+label[r.kind]+(r.match?' · Possível correspondência':'')+'</td><td>'+(r.cents>0?'+':'')+money(r.cents/100)+'</td></tr>').join('')+'</tbody></table></div>';
+}
+function pfAccountCompare(m,view){
+ if(typeof pfAccountStatement==='undefined')return '';
+ const x=pfAccountStatement.monthView(state.bankStatements||[],m.month,state);
+ if(!x)return view==='home'?pfAccountCard(true):'';
+ const item=(label,v)=>'<div><small>'+label+'</small><strong>'+v+'</strong></div>';
+ const amount=c=>money(c/100);
+ const amountWithCount=(value,count)=>count?amount(value):'Não identificado';
+ const count=(total,found)=>total?found+' de '+total:'Sem registros';
+ const entries={
+  home:['Extrato da conta',item('Entrou no recorte',amount(x.inflow))+item('Saiu no recorte',amount(x.outflow))+item(x.balanceDate?'Saldo informado em '+pfDisplayDate(x.balanceDate):'Saldo informado no mês',x.closing==null?'Não informado':amount(x.closing)),'Fluxo da conta, não saldo disponível agora. Pagamentos e transferências não são novos gastos.'],
+  income:['Recebimentos no extrato',item('Créditos identificados como salário',amountWithCount(x.payroll,x.payrollCount))+item('Possíveis correspondências com entradas registradas',count(x.payrollCount,x.payrollMatches)),'Compara a data e o valor com as entradas registradas. Outros créditos, como Pix e resgates, não viram renda automaticamente.'],
+  budget:['Saídas da conta no período',item('Total que saiu da conta',amount(x.outflow))+item('Compras identificadas na conta',amount(x.debitPurchases))+item('Tarifas e encargos identificados',amount(x.fees))+item('Outras saídas a conferir',amount(x.otherDebits)),'A saída de caixa inclui pagamentos de cartão e aplicações. Não some o total acima aos gastos registrados. Compras na conta podem já ter sido lançadas por nota ou chat.'],
+  debts:['Pagamentos de cartão no extrato',item('Pagamentos identificados',amountWithCount(x.cardPayments,x.cardCount))+item('Possíveis correspondências na fatura',count(x.cardCount,x.cardMatches)),'Compara data e valor com os pagamentos registrados na fatura Ourocard. Não confirma saldo devedor, quitação nem próximas parcelas.']
+ }[view];
+ return '<section class="card span-12 pf-bank-compare" id="pfBankCompare-'+view+'"><div class="row between"><div><h3>'+entries[0]+'</h3><p class="muted">Movimentos de '+pfAccountDates(x)+' · um extrato, não necessariamente o mês completo.'+(x.other?' Outros extratos do mês não foram somados.':'')+'</p></div><button class="ghost" data-action="pf-extrato:'+x.id+'">Abrir extrato</button></div><div class="pf-account-kpis">'+entries[1]+'</div><p class="muted">'+entries[2]+'</p></section>';
 }
 function pfAccountCard(short=false){
  const docs=pfAccountHistory(),latest=docs[0];
@@ -418,9 +435,9 @@ function home(){
  '<div><span>Gastos registrados</span><strong id="pfHomeSpent">'+pfVal(m.spent,m.spend.length>0)+'</strong><small>Sem pagamento de fatura nem estornos.</small></div>'+
  '<div><span>Parcelas do cartão no período</span><strong id="pfHomeParcels">'+pfVal(m.installmentValue,m.installments.length>0)+'</strong><small>Já incluídas nos gastos acima.</small></div>'+
  '</div><p class="pf-actual-note">Esses valores mostram o que foi registrado, não o saldo da sua conta. O cartão usa a competência da fatura quando identificada; nos demais casos, é usada a data registrada.</p></section>'+
+ pfAccountCompare(m,'home')+
  '<section class="card span-6"><div class="row between"><h3>Maiores categorias</h3><button class="ghost" data-page="importer">Ver gastos</button></div>'+pfCategoryPanel(m)+'</section>'+
  '<section class="card span-6"><h3>Documentos e lançamentos</h3>'+pfDocumentLinks(m)+'<button class="ghost" data-action="pf-choose-source-file">Adicionar documento</button></section>'+
- pfAccountCard(true)+
  pfCentralCard()+
  '<section class="card span-12"><details><summary>Planejamento, score e reserva</summary><div class="pf-doc-row"><div><strong>Score de planejamento: '+score()+'/100</strong><small>Usa seu cadastro e pode não refletir todos os dados reais.</small></div><button class="ghost" data-page="personal">Ver plano</button></div><div class="pf-doc-row"><div><strong>Renda mensal planejada: '+money(planningIncome())+'</strong><small>Não é dinheiro disponível.</small></div><button class="ghost" data-page="budget">Ver orçamento</button></div></details></section></div>';
 }
@@ -433,6 +450,7 @@ function income(){
  <div><span>Renda mensal planejada</span><strong>${money(plan)}</strong><small>Estimativa do cadastro; não é valor recebido.</small></div>
  <div><span>Contracheque ${m.bp?pfDisplayMonth(m.bp.month):''}</span><strong>${m.bp?pfVal(m.bp.net):'Sem documento'}</strong><small>${m.pay?'Recebimento registrado em '+pfDisplayDate(m.pay.date):'Documento não é comprovante de crédito na conta.'}</small></div></div></section>
  <section class="card span-12"><div class="row between"><div><h3 class="section-title">Entradas do mês</h3><p class="muted">O contracheque fica na competência original. O recebimento entra na data registrada.</p></div><button class="primary" data-action="add-income-entry">Registrar entrada</button></div><div class="pf-table-wrap">${incomeEntryRows(m)}</div></section>
+ ${pfAccountCompare(m,'income')}
  ${pfBpHistory()}
  ${state.incomeEntries.some(x=>x.barraca&&x.month===m.month)?`<section class="card span-12"><details><summary>Histórico automático da Barraca (separado da renda pessoal)</summary><div class="pf-table-wrap">${incomeEntryRows({inflows:state.incomeEntries.filter(x=>x.barraca&&x.month===m.month)})}</div></details></section>`:''}
  <div class="card span-12"><details><summary>Fontes e valores planejados</summary><div class="row between"><p class="muted">Altere aqui a previsão, não o valor já recebido.</p><button class="ghost" data-action="add-income-source">Nova fonte</button></div><div class="pf-table-wrap">${incomeSourceRows(mix)}</div></details></div>
@@ -451,6 +469,7 @@ function budget(){
  const m=pfPeriod();
  return `<div class="grid pf-actual"><section class="card span-12"><div class="row between"><div><h3>Gastos do período</h3><p class="muted">O que foi registrado, sem contar pagamento de fatura como nova despesa.</p></div>${pfPeriodSelect(m)}</div>
  <div class="kpi">${pfVal(m.spent,m.spend.length>0)}</div>${pfCategoryPanel(m)}<button class="ghost" data-page="importer">Ver movimentações</button></section>
+ ${pfAccountCompare(m,'budget')}
  <section class="card span-12"><div class="row between"><div><h3>Planejamento mensal</h3><p class="muted">Renda planejada de ${money(planningIncome())}. Estimativa não é saldo bancário.</p></div><button class="primary" data-action="add-expense">Planejar despesa</button></div>
  ${state.expenses.length?listRows(state.expenses,'expense'):'<p class="muted">Nenhuma despesa planejada. Isso não significa que todo o valor da renda está disponível.</p>'}</section></div>`;
 }
@@ -458,6 +477,7 @@ function debtsView(){
  const m=pfPeriod(),n=state.debts.length;
  const c=m.consignments.length?'<section class="card span-12"><h3>Consignados no contracheque · '+pfDisplayMonth(m.bp.month)+'</h3><div class="kpi">'+pfVal(m.consignmentValue)+'</div><p class="muted">Descontos já abatidos do líquido. O contracheque não informa o saldo devedor; esses valores não foram somados outra vez.</p><button class="ghost" data-action="bp-show:'+m.bp.month+'">Ver rubricas</button></section>':'';
  return `<div class="grid pf-actual"><section class="card span-12"><div class="row between"><div><small>COMPROMISSOS</small><h2>Dívidas e parcelas</h2><p class="muted">Empréstimos cadastrados, cartão e descontos em folha ficam separados.</p></div>${pfPeriodSelect(m)}</div></section>
+ ${pfAccountCompare(m,'debts')}
  ${pfParcelPanel(m)}${c}
  <section class="card span-12"><div class="row between"><div><h3>Dívidas cadastradas</h3>${n?'<p class="muted">Saldo cadastrado: '+money(debts())+' · Parcelas mensais cadastradas: '+money(debtPayment())+'</p>':'<p class="muted">Nenhuma dívida cadastrada. Isso não significa saldo devedor zero.</p>'}</div><button class="primary" data-action="add-debt">Adicionar dívida</button></div>${n?listRows(state.debts,'debt'):''}</section></div>`;
 }
