@@ -107,11 +107,19 @@
 .pf-combined-detail .pf-parcel-list small{display:block;color:#475569}
 .pf-bank-compare{border-left:4px solid #2b768c}.pf-bank-compare h3{font-weight:750}.pf-bank-compare p:last-child{margin-bottom:0}
 
-/* Ícone vivo: só o desenho se move; a área de toque permanece fixa. */
-@keyframes chatSymbolAlive{0%,100%{transform:translateY(0) rotate(0) scale(1)}25%{transform:translateY(-3px) rotate(-6deg) scale(1.09)}50%{transform:translateY(0) rotate(0) scale(.98)}75%{transform:translateY(-2px) rotate(5deg) scale(1.06)}}
-.pf-quick-launch svg{transform-origin:center;animation:chatSymbolAlive 3.8s ease-in-out infinite;flex-shrink:0}
-.pf-quick-launch:hover svg,.pf-quick-launch:focus-visible svg,body:has(#pfQuickDialog[open]) .pf-quick-launch svg{animation-play-state:paused}
-@media(prefers-reduced-motion:reduce){.pf-quick-launch svg{animation:none;transform:none}}
+/* Movimento expressivo nas camadas visuais; o alvo de toque de 60px fica parado. */
+@keyframes chatSymbolAlive{0%,100%{transform:translateY(0) rotate(0) scale(1)}18%{transform:translateY(-6px) rotate(-13deg) scale(1.18)}34%{transform:translateY(2px) rotate(8deg) scale(.94)}52%{transform:translateY(-5px) rotate(12deg) scale(1.13)}68%{transform:translateY(0) rotate(-5deg) scale(1.02)}84%{transform:translateY(0) rotate(0) scale(1)}}
+@keyframes chatHaloAlive{0%,100%{transform:translateY(0) scale(1)}18%{transform:translateY(-3px) scale(1.07,.97)}34%{transform:translateY(1px) scale(1.03,.95)}52%{transform:translateY(-2px) scale(.98,1.07)}68%,84%{transform:translateY(0) scale(1)}}
+.pf-quick-launch{width:60px;height:60px;min-height:60px;padding:0;display:grid;place-items:center;border-radius:50%;isolation:isolate;background:transparent;box-shadow:none;touch-action:manipulation}
+.pf-quick-launch::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:radial-gradient(ellipse at 28% 17%,#ffffff33,transparent 58%),var(--pf-launch-green);box-shadow:0 5px 15px #0f172a38;animation:chatHaloAlive 4s ease-in-out infinite}
+.pf-quick-launch svg{width:36px;height:36px;transform-origin:center;animation:chatSymbolAlive 4s ease-in-out infinite;pointer-events:none}
+@media(hover:hover) and (pointer:fine){.pf-quick-launch:hover::before{animation:none;transform:scale(1.09)}.pf-quick-launch:hover svg{animation:none;transform:translateY(-4px) rotate(-12deg) scale(1.18)}}
+.pf-quick-launch:focus-visible::before{animation:none;transform:scale(1.06)}
+.pf-quick-launch:focus-visible svg{animation:none;transform:translateY(-3px) rotate(-8deg) scale(1.12)}
+body:has(#pfQuickDialog[open]) .pf-quick-launch::before,body:has(#pfQuickDialog[open]) .pf-quick-launch svg{animation:none;transform:none}
+.pf-quick-launch:active::before{animation:none;transform:scale(.88)}
+.pf-quick-launch:active svg{animation:none;transform:translateY(2px) rotate(8deg) scale(.79)}
+@media(prefers-reduced-motion:reduce){.pf-quick-launch::before,.pf-quick-launch svg{animation:none!important;transform:none!important}}
 </style>
 
 <script src="https://accounts.google.com/gsi/client" async defer></script>
