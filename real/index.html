@@ -25,7 +25,7 @@
 @media(max-width:600px){.pf-google-status{white-space:normal;text-align:center}}
 
 .pf-actions{position:relative}.pf-actions>summary{list-style:none;cursor:pointer;background:#0f172a;color:white;border-radius:10px;padding:10px 14px;font-weight:650}.pf-actions>summary::-webkit-details-marker{display:none}.pf-actions>summary:focus-visible{outline:3px solid #94a3b8;outline-offset:2px}.pf-action-items{position:absolute;right:0;top:calc(100% + 6px);z-index:8;background:white;border:1px solid var(--line);border-radius:12px;padding:7px;display:grid;gap:4px;width:min(250px,85vw);box-shadow:0 8px 24px #0f172a26}.pf-action-items button{text-align:left;border-color:transparent}.pf-actions:not([open]) .pf-action-items{display:none}@media(max-width:600px){.pf-action-items{left:0;right:auto}.top-actions{width:100%}}
-.pf-quick-launch{--pf-launch-green:#199f59;position:fixed;z-index:7;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));display:grid;place-items:center;width:60px;height:60px;padding:0;border:0;border-radius:50%;background:var(--pf-launch-green);color:#fff;box-shadow:0 4px 12px #0f172a38;cursor:pointer;touch-action:manipulation}
+.pf-quick-launch{--pf-launch-green:#199f59;position:fixed;z-index:7;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));display:grid;place-items:center;width:60px;height:60px;padding:0;border:0;border-radius:50%;background:radial-gradient(ellipse at 30% 20%,#ffffff24,transparent 56%),var(--pf-launch-green);color:#fff;box-shadow:0 4px 12px #0f172a38;cursor:pointer;touch-action:manipulation}
 .pf-quick-launch:hover{--pf-launch-green:#15864a}.pf-quick-launch:focus-visible{outline:3px solid #064e3b;outline-offset:3px}.pf-quick-launch svg{display:block}.main{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}.toast{bottom:calc(88px + env(safe-area-inset-bottom,0px));max-width:calc(100vw - 40px)}
 .pf-quick{--pf-chat-green:#075e54;position:fixed;inset:0;border:0;border-radius:18px;padding:0;width:min(410px,calc(100% - 24px));height:min(530px,calc(100dvh - 28px - env(safe-area-inset-bottom,0px)));max-width:none;max-height:none;margin:auto max(16px,env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) auto;overflow:hidden;color:#172b28;background:#efeae2;box-shadow:0 16px 60px #0f172a55}
 .pf-quick[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
@@ -106,6 +106,12 @@
 .pf-combined-detail p{font-size:13px;line-height:1.5;margin:0 0 6px}
 .pf-combined-detail .pf-parcel-list small{display:block;color:#475569}
 .pf-bank-compare{border-left:4px solid #2b768c}.pf-bank-compare h3{font-weight:750}.pf-bank-compare p:last-child{margin-bottom:0}
+
+/* Ícone vivo: só o desenho se move; a área de toque permanece fixa. */
+@keyframes chatSymbolAlive{0%,100%{transform:translateY(0) rotate(0) scale(1)}25%{transform:translateY(-3px) rotate(-6deg) scale(1.09)}50%{transform:translateY(0) rotate(0) scale(.98)}75%{transform:translateY(-2px) rotate(5deg) scale(1.06)}}
+.pf-quick-launch svg{transform-origin:center;animation:chatSymbolAlive 3.8s ease-in-out infinite;flex-shrink:0}
+.pf-quick-launch:hover svg,.pf-quick-launch:focus-visible svg,body:has(#pfQuickDialog[open]) .pf-quick-launch svg{animation-play-state:paused}
+@media(prefers-reduced-motion:reduce){.pf-quick-launch svg{animation:none;transform:none}}
 </style>
 
 <script src="https://accounts.google.com/gsi/client" async defer></script>

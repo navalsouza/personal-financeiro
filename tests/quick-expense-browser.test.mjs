@@ -30,6 +30,14 @@ try{
   assert.equal((await launch.textContent()).trim(),'');
   assert.equal(await launch.evaluate(el=>getComputedStyle(el).position),'fixed');
   assert.equal(await launch.evaluate(el=>getComputedStyle(el).borderRadius),'50%');
+  const icon=launch.locator('svg');
+  assert.equal(await icon.evaluate(el=>getComputedStyle(el).animationName),'chatSymbolAlive');
+  const still=await launch.boundingBox();
+  assert.equal(await icon.evaluate(el=>{const a=el.getAnimations()[0];a.pause();a.currentTime=950;return getComputedStyle(el).transform!=='none'&&getComputedStyle(el).transform!=='matrix(1, 0, 0, 1, 0, 0)'}),true);
+  assert.deepEqual(await launch.boundingBox(),still);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await icon.evaluate(el=>getComputedStyle(el).animationName),'none');
+  await page.emulateMedia({reducedMotion:'no-preference'});
   const rect=await launch.boundingBox();
   assert.equal(rect.width,60);assert.equal(rect.height,60);
   assert.ok(width-(rect.x+rect.width)>=12&&width-(rect.x+rect.width)<44);
