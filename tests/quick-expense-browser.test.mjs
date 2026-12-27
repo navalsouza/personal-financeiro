@@ -32,12 +32,26 @@ try{
   assert.equal(await launch.evaluate(el=>getComputedStyle(el).borderRadius),'50%');
   const icon=launch.locator('svg');
   assert.equal(await icon.evaluate(el=>getComputedStyle(el).animationName),'chatSymbolAlive');
+  assert.equal(await launch.evaluate(el=>getComputedStyle(el,'::before').animationName),'chatHaloAlive');
+  assert.equal((await launch.textContent()).trim(),'');
+  assert.equal(await launch.evaluate(el=>getComputedStyle(el).borderRadius),'50%');
+  const touchArea=await launch.boundingBox();assert.equal(touchArea.width,60);assert.equal(touchArea.height,60);
   const still=await launch.boundingBox();
-  assert.equal(await icon.evaluate(el=>{const a=el.getAnimations()[0];a.pause();a.currentTime=950;return getComputedStyle(el).transform!=='none'&&getComputedStyle(el).transform!=='matrix(1, 0, 0, 1, 0, 0)'}),true);
+  assert.equal(await icon.evaluate(el=>{const a=el.getAnimations()[0];a.pause();a.currentTime=950;const moved=getComputedStyle(el).transform!=='none'&&getComputedStyle(el).transform!=='matrix(1, 0, 0, 1, 0, 0)';a.cancel();return moved}),true);
   assert.deepEqual(await launch.boundingBox(),still);
   await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await launch.evaluate(el=>getComputedStyle(el,'::before').animationName),'none');
   assert.equal(await icon.evaluate(el=>getComputedStyle(el).animationName),'none');
   await page.emulateMedia({reducedMotion:'no-preference'});
+  await launch.hover();
+  assert.equal(await icon.evaluate(el=>getComputedStyle(el).animationName),'none');
+  const hovered=await launch.evaluate(el=>getComputedStyle(el,'::before').transform);
+  await page.mouse.down();
+  assert.notEqual(await launch.evaluate(el=>getComputedStyle(el,'::before').transform),hovered);
+  // Release outside to test touch response without opening the chat.
+  await page.mouse.move(2,2);await page.mouse.up();
+  assert.equal(await icon.evaluate(el=>getComputedStyle(el).animationName),'chatSymbolAlive');
+  assert.deepEqual(await launch.boundingBox(),touchArea);
   const rect=await launch.boundingBox();
   assert.equal(rect.width,60);assert.equal(rect.height,60);
   assert.ok(width-(rect.x+rect.width)>=12&&width-(rect.x+rect.width)<44);
